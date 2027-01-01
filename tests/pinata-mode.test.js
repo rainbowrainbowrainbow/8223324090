@@ -136,3 +136,13 @@ test('service breakdown is emitted only for client pinata mode', () => {
     }]);
     assert.deepEqual(park, []);
 });
+
+test('the server calls a pinata what the booking form calls one', () => {
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'js', 'booking.js'), 'utf8');
+    const start = source.indexOf('function isPinataProgram(');
+    const inForm = new Function(source.slice(start, source.indexOf('\n}\n', start) + 2) + '; return isPinataProgram;')();
+    for (const product of [{ category: 'pinata' }, { id: 'pinata_own' }, { id: 'my_pinata' }, { name: 'Майстер-клас «Розпис піньяти»' }, { code: 'ПІН+' },
+        { label: 'PINATA(15)' }, { name: 'Квест', category: 'quest', id: 'q1' }, {}]) {
+        assert.equal(require('../services/pinataMode').isPinataInForm(product), inForm(product), JSON.stringify(product));
+    }
+});

@@ -33,9 +33,9 @@ const {
     readAdmissionTicketSnapshot,
     resolveAndApplyAdmissionTicketQuote
 } = require('./admissionTickets');
-const { normalizePinataFields } = require('./pinataMode');
+const { isPinataInForm, normalizePinataFields } = require('./pinataMode');
 const { sanitizeOffer, syncOffer } = require('./bookingPromotion');
-const { applyEffectiveBookingPrice, resolveProductEffectivePrice } = require('./productPricing');
+const { applyEffectiveBookingPrice } = require('./productPricing');
 const {
     followBanquet,
     followedStatus,
@@ -48,7 +48,8 @@ const {
     readShownParts,
     sameRoom,
     shownInOldForm,
-    withoutHiddenParts
+    withoutHiddenParts,
+    storedMoney
 } = require('./banquetFormParts');
 const { hostParticipation } = require('../js/booking-activity-schedule');
 const extraHostService = require('./bookingExtraHost');
@@ -2056,21 +2057,43 @@ const PINATA_MARKS = {
 };
 
 // Only a pinata may be the client's own, be left out or have a price by hand. On another programme of the catalogue these
-// marks would put the price of the request in the place of its own.
-async function dropForeignPinataMarks(client, booking, businessContext) {
+// marks would put the price of the request in the place of its own. A saved booking of the same programme keeps the marks
+// and the price that it has.
+async function dropForeignPinataMarks(client, booking, businessContext, savedRow = null) {
     for (const [mark, otherName] of Object.entries(PINATA_MARKS)) {
         booking[mark] = (booking[mark] === '' ? null : booking[mark]) ?? booking[otherName] ?? null;
         delete booking[otherName];
     }
     const programId = cleanId(booking.programId);
-    const calledPinata = String(booking.category || '').trim().toLowerCase() === 'pinata';
-    if (!programId || programId === 'custom' || programId.startsWith('pinata')) return;
-    if (!calledPinata && normalizePinataFields(booking).pinataMode === 'none') return;
-    const product = await resolveProductEffectivePrice(client, programId, { priceDate: booking.date, businessContext });
-    if (!product || product.category === 'pinata') return;
-    for (const mark of Object.keys(PINATA_MARKS)) booking[mark] = null;
-    booking.pinataMode = 'none';
-    if (calledPinata) booking.category = product.category;
+    const calledPinata = value => String(value || '').trim().toLowerCase() === 'pinata';
+    if (!programId || programId === 'custom') return;
+    if (!calledPinata(booking.category) && normalizePinataFields(booking).pinataMode === 'none') return;
+    const { rows: [product] } = await client.query(
+        "SELECT id, category, code, label, name FROM products WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2",
+        [programId, businessContext || DEFAULT_TIMELINE_CONTEXT]
+    );
+    if (!product) return;
+    const sameProgramme = savedRow && cleanId(savedRow.program_id) === programId;
+    if (calledPinata(product.category)) {
+        // A pinata that is left out costs nothing, as in every other booking.
+        if (normalizePinataFields(booking).pinataMode === 'none' && !(sameProgramme && savedRow.pinata_mode === 'none')) {
+            booking.price = 0;
+            booking.programBasePrice = 0;
+        }
+        return;
+    }
+    if (savedRow && isPinataInForm(product)) {
+        if (calledPinata(booking.category)) booking.category = product.category;
+        return;
+    }
+    const kept = sameProgramme
+        && (['client', 'park'].includes(savedRow.pinata_mode) || calledPinata(savedRow.category)) ? savedRow : null;
+    for (const [mark, column] of Object.entries(PINATA_MARKS)) booking[mark] = kept?.[column] ?? null;
+    booking.pinataMode = kept?.pinata_mode || 'none';
+    if (kept) {
+        booking.category = kept.category;
+        booking.programBasePrice = storedMoney(kept).programme;
+    } else if (calledPinata(booking.category)) booking.category = product.category;
 }
 
 // A new member with a programme of the catalogue costs what the catalogue says, whatever sum came with the request.
@@ -2078,11 +2101,6 @@ async function dropForeignPinataMarks(client, booking, businessContext) {
 async function priceMemberProgramme(client, booking, businessContext) {
     if (!booking.programId || cleanId(booking.programId) === 'custom') return null;
     await dropForeignPinataMarks(client, booking, businessContext);
-    if (String(booking.category || '').trim().toLowerCase() === 'pinata' && normalizePinataFields(booking).pinataMode === 'none') {
-        // A pinata that is left out costs nothing, as in every other booking.
-        booking.price = 0;
-        booking.programBasePrice = 0;
-    }
     try {
         return await applyEffectiveBookingPrice(client, booking, { businessContext });
     } catch (err) {
@@ -4454,7 +4472,7 @@ async function updateBanquetBookingSet({
             assertCreateActivityPayload(booking);
             assertBookingWithinWorkingHoursForBanquetWrite(booking, { existingRow });
             const hidden = existingRow ? hiddenParts(existingRow, entry.shown) : { programme: false, kitchen: false };
-            if (entry.isPackageOwner && !hidden.programme) await dropForeignPinataMarks(client, booking, context);
+            if (entry.isPackageOwner && !hidden.programme) await dropForeignPinataMarks(client, booking, context, existingRow);
             applyBookingSetPinataNormalization(booking);
             const partlyShown = hidden.programme || hidden.kitchen;
             const resolveTickets = () => resolveAndApplyAdmissionTicketQuote({

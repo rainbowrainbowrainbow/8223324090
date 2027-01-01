@@ -126,7 +126,7 @@ test('task outcomes, excuses and overdue signals work on the real schema', { ski
         );
         return (await db.query(
             `INSERT INTO graduation_quotes (quote_number, booking_id, selected_services, status, created_by)
-             VALUES ($1, $1, $2::jsonb, 'draft', $3) RETURNING id`, [number, JSON.stringify(services), worker.username]
+             VALUES ($1, $1, $2::jsonb, 'booked', $3) RETURNING id`, [number, JSON.stringify(services), worker.username]
         )).rows[0].id;
     };
     const sync = async quoteId => (await syncGraduationOpsForQuote(quoteId, { query: db, skipHermesOutbox: true })).tasks;

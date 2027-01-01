@@ -309,6 +309,131 @@ test('a graduation quote becomes one complete booking', { skip: !enabled }, asyn
         assert.equal(early.data.issue.field, 'endTime');
     });
 
+    const tasksOf = async id => Object.fromEntries((await db.query(
+        `SELECT source_type, id, status, archive_reason, date FROM tasks WHERE source_id = $1 AND source_type LIKE 'grad_%' ORDER BY id`, [String(id)]
+    )).rows.map(row => [row.source_type, row]));
+    const openTasks = async id => Object.values(await tasksOf(id)).filter(row => row.status !== 'done').map(row => row.source_type).sort();
+    const ALL_TASKS = ['grad_capsule_prep', 'grad_print_reminder', 'grad_roster_missing'];
+    const prepared = { selectedServices: pick('Анімація', 'Видача дипломів та вітання класу на сцені', 'Капсула часу'), serviceTiming: [] };
+    const drafted = async () => {
+        const created = await api('POST', '/quotes', { kidsCount: 20, totalPerChild: 500, totalAll: 10000, customerId: customer.id,
+            eventDate: '2099-05-20', eventStartTime: '12:00', eventTimeMode: 'manual', ...prepared });
+        assert.equal(created.status, 201, JSON.stringify(created.data));
+        return created.data.id;
+    };
+    const setStatus = async (id, status) => {
+        const changed = await api('PATCH', `/quotes/${id}/status`, { status });
+        assert.equal(changed.status, 200, JSON.stringify(changed.data));
+    };
+    const hourly = () => require('../../services/graduationOpsAutomation')
+        .syncGraduationOpsForUpcoming({ query: db, businessContext: context, limit: 500, skipHermesOutbox: true });
+
+    await t.test('tasks start with the agreement, not with a draft', async () => {
+        const id = await drafted();
+        await hourly();
+        assert.deepEqual(await openTasks(id), [], 'a draft gives the team nothing to do');
+        await setStatus(id, 'sent');
+        assert.deepEqual(await openTasks(id), []);
+        await setStatus(id, 'approved');
+        assert.deepEqual(await openTasks(id), ALL_TASKS);
+        const first = await tasksOf(id);
+
+        await setStatus(id, 'draft');
+        assert.deepEqual(await openTasks(id), [], 'the customer changed their mind');
+        await hourly();
+        assert.deepEqual(await openTasks(id), []);
+        await setStatus(id, 'approved');
+        const again = await tasksOf(id);
+        assert.deepEqual(Object.values(again).map(row => row.id), Object.values(first).map(row => row.id), 'the same tasks return');
+    });
+
+    await t.test('a draft booked at once gets its tasks', async () => {
+        const { date, lineId } = await freshDay();
+        const id = await drafted();
+        const answer = await api('POST', `/quotes/${id}/booking`, { date, time: '14:00', endTime: '16:00', roomResourceId: main.id, lineId });
+        assert.equal(answer.status, 201, JSON.stringify(answer.data));
+        assert.deepEqual(await openTasks(id), ALL_TASKS);
+    });
+
+    await t.test('an old quote marked as booked by hand, without a booking, keeps its tasks', async () => {
+        const id = await drafted();
+        await db.query("UPDATE graduation_quotes SET status = 'booked' WHERE id = $1", [id]);
+        await hourly();
+        assert.deepEqual(await openTasks(id), ALL_TASKS);
+    });
+
+    await t.test('a task that was open before the rule stays and follows its draft', async () => {
+        const id = await drafted();
+        await setStatus(id, 'approved');
+        await db.query("UPDATE graduation_quotes SET status = 'draft', event_date = '2099-05-25' WHERE id = $1", [id]);
+        await db.query("UPDATE tasks SET status = 'done', completed_at = NOW() WHERE source_id = $1 AND source_type = 'grad_capsule_prep'", [String(id)]);
+        await hourly();
+        assert.deepEqual(await openTasks(id), ['grad_print_reminder', 'grad_roster_missing']);
+        assert.equal((await tasksOf(id)).grad_print_reminder.date, '2099-05-24');
+    });
+
+    for (const [name, cancel] of [
+        ['cancelled', id => app.api(manager, 'DELETE', `/api/bookings/${id}`, undefined, context)],
+        ['deleted for good', id => db.query('DELETE FROM bookings WHERE id = $1', [id]).then(hourly).then(() => ({ status: 200 }))],
+        ['cancelled by another program', id => db.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [id]).then(hourly).then(() => ({ status: 200 }))]
+    ]) {
+        await t.test(`an event that is ${name} closes its open tasks and keeps finished work`, async () => {
+            const { date, lineId } = await freshDay();
+            const id = await drafted();
+            const body = { date, time: '14:00', endTime: '16:00', roomResourceId: main.id, lineId };
+            const booked = await api('POST', `/quotes/${id}/booking`, body);
+            assert.equal(booked.status, 201, JSON.stringify(booked.data));
+            await db.query("UPDATE tasks SET status = 'done', workflow_state = 'done', completed_at = NOW() WHERE source_id = $1 AND source_type = 'grad_capsule_prep'", [String(id)]);
+            const done = (await tasksOf(id)).grad_capsule_prep;
+            const answer = await cancel(booked.data.bookingId);
+            assert.equal(answer.status, 200, JSON.stringify(answer.data));
+            const after = await tasksOf(id);
+            assert.deepEqual(after.grad_capsule_prep, done, 'finished work stays finished');
+            assert.deepEqual([after.grad_print_reminder, after.grad_roster_missing].map(row => [row.status, row.archive_reason]),
+                [['done', 'graduation booking cancelled'], ['done', 'graduation booking cancelled']]);
+            await hourly();
+            assert.deepEqual(await openTasks(id), [], 'the hourly check does not bring them back');
+
+            const again = await api('POST', `/quotes/${id}/booking`, body);
+            assert.equal(again.status, 201, JSON.stringify(again.data));
+            assert.deepEqual(await openTasks(id), ['grad_print_reminder', 'grad_roster_missing'], 'a new booking opens them again');
+        });
+    }
+
+    await t.test('a cancelled event of another quote touches nobody else', async () => {
+        const [one, two] = [await freshDay(), await freshDay()];
+        const [first, other] = [await drafted(), await drafted()];
+        const book = (id, place) => api('POST', `/quotes/${id}/booking`,
+            { date: place.date, time: '14:00', endTime: '16:00', roomResourceId: main.id, lineId: place.lineId });
+        const booked = await book(first, one);
+        assert.equal((await book(other, two)).status, 201);
+        assert.equal((await app.api(manager, 'DELETE', `/api/bookings/${booked.data.bookingId}`, undefined, context)).status, 200);
+        assert.deepEqual([await openTasks(first), await openTasks(other)], [[], ALL_TASKS]);
+    });
+
+    await t.test('the team hears about the booking once, like about an ordinary one', async () => {
+        const { date, lineId } = await freshDay();
+        const saved = await quote();
+        const body = { date, time: '14:00', endTime: '16:00', roomResourceId: main.id, lineId };
+        const answers = await Promise.all([1, 2, 3].map(() => api('POST', `/quotes/${saved.id}/booking`, body)));
+        const bookingId = answers.find(item => item.status === 201).data.bookingId;
+        const events = async () => (await db.query(
+            "SELECT payload FROM outbox_events WHERE aggregate_type = 'booking' AND aggregate_id = $1 AND event_type = 'booking.created'", [bookingId])).rows;
+        const [event, ...extra] = await events();
+        assert.equal(extra.length, 0);
+        const payload = event.payload;
+        assert.deepEqual([payload.booking_id, payload.business_context, payload.date, payload.time, payload.room, payload.status, payload.kids_count, payload.created_by],
+            [bookingId, context, date, '14:00', main.name, 'confirmed', 27, manager.username]);
+        assert.match(payload.program_name, /випускний/i);
+        for (const secret of ['customer_id', 'phone', 'telegram_chat_id', 'telegramChatId']) assert.equal(secret in payload, false, secret);
+
+        const refusedBefore = (await db.query("SELECT COUNT(*)::int AS count FROM outbox_events WHERE event_type = 'booking.created'")).rows[0].count;
+        const other = await quote();
+        await refused(other.id, body, 409, 'graduation_host_busy');
+        assert.equal((await db.query("SELECT COUNT(*)::int AS count FROM outbox_events WHERE event_type = 'booking.created'")).rows[0].count, refusedBefore,
+            'a refusal says nothing');
+    });
+
     await t.test('rights and companies', async () => {
         const { date, lineId } = await freshDay();
         const saved = await quote();

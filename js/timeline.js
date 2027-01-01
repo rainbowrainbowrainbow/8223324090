@@ -4323,7 +4323,9 @@ async function renderTimeline() {
     const dd = String(selectedDate.getDate()).padStart(2, '0');
     const mm = String(selectedDate.getMonth() + 1).padStart(2, '0');
     const _dowEl = document.getElementById('dayOfWeekLabel'); if (_dowEl) _dowEl.textContent = `${DAYS[dayOfWeek]}, ${dd}.${mm}`;
-    const _whEl = document.getElementById('workingHours'); if (_whEl) _whEl.textContent = isWeekend ? '10:00-20:00' : '12:00-20:00';
+    const _whEl = document.getElementById('workingHours'); if (_whEl) _whEl.textContent = isWeekend
+        ? `${CONFIG.TIMELINE.WEEKEND_START}:00-${CONFIG.TIMELINE.WEEKEND_END}:00`
+        : `${CONFIG.TIMELINE.WEEKDAY_START}:00-${CONFIG.TIMELINE.WEEKDAY_END}:00`;
 
     clearTimelineBanquetRoomPreviews();
     container.innerHTML = '';
@@ -6211,7 +6213,7 @@ function _beginBookingDrag(block, booking, startHour, e) {
     const dayOfWeek = selectedDate.getDay();
     const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
     s.dayStartMin = (isWeekend ? CONFIG.TIMELINE.WEEKEND_START : CONFIG.TIMELINE.WEEKDAY_START) * 60;
-    s.dayEndMin = CONFIG.TIMELINE.WEEKEND_END * 60;
+    s.dayEndMin = (isWeekend ? CONFIG.TIMELINE.WEEKEND_END : CONFIG.TIMELINE.WEEKDAY_END) * 60;
     s.duration = booking.duration;
     s.startMin = timeToMinutes(booking.time);
     s.currentMin = s.startMin;
@@ -7324,7 +7326,7 @@ function _handleResizeMove(e) {
 
     // Check end-of-day boundary
     const endMin = timeToMinutes(s.booking.time) + newDuration;
-    const dayEnd = CONFIG.TIMELINE.WEEKEND_END * 60;
+    const dayEnd = ([0, 6].includes(new Date(AppState.selectedDate).getDay()) ? CONFIG.TIMELINE.WEEKEND_END : CONFIG.TIMELINE.WEEKDAY_END) * 60;
     if (endMin > dayEnd) {
         newDuration = dayEnd - timeToMinutes(s.booking.time);
     }
@@ -7413,7 +7415,7 @@ async function _handleResizeEnd(e) {
     const dayStartMin = (dayOfWeek === 0 || dayOfWeek === 6 ? CONFIG.TIMELINE.WEEKEND_START : CONFIG.TIMELINE.WEEKDAY_START) * 60;
     const validation = model.evaluateTimelineCandidateConflicts(resizeIntent, allBookings, {
         dayStartMin,
-        dayEndMin: CONFIG.TIMELINE.WEEKEND_END * 60
+        dayEndMin: (dayOfWeek === 0 || dayOfWeek === 6 ? CONFIG.TIMELINE.WEEKEND_END : CONFIG.TIMELINE.WEEKDAY_END) * 60
     });
 
     if (!validation.valid) {

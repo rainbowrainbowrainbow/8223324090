@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { version: APP_VERSION } = require('../package.json');
 const { companyRevision, refreshCompanyCard } = require('../services/companyCard');
+const { operatingProfileRevision, refreshOperatingProfile } = require('../services/operatingProfile');
 const { renderCompanyPlaces } = require('../services/companyPage');
 
 const VERSION_TOKEN = '__APP_VERSION__';
@@ -32,7 +33,8 @@ function createVersionedHtml({ version = APP_VERSION } = {}) {
     async function load(file) {
         const { mtimeMs, size } = await fs.promises.stat(file);
         refreshCompanyCard();
-        const revision = companyRevision();
+        refreshOperatingProfile();
+        const revision = `${companyRevision()}:${operatingProfileRevision()}`;
         const known = pages.get(file);
         if (known && known.mtimeMs === mtimeMs && known.size === size && known.revision === revision) return known.page;
 

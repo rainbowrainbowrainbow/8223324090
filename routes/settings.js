@@ -88,6 +88,7 @@ const {
 
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireParkRecords } = require('../middleware/businessScopeGuard');
+const { AGENCY_SECTIONS, PROFILE_KEY, agencySections, isAgency, saveAgencySections } = require('../services/operatingProfile');
 const { PARK_GROUP_SETTINGS, ruleWritesToPark } = require('../services/outgoingCompany');
 const { parseTelegramAddress, refuseCompanyGroup } = require('../services/telegramDirectory');
 const { COMPANY_KEY, readCompanyCardForm, saveCompanyCard } = require('../services/companyCard');
@@ -771,6 +772,32 @@ router.put('/settings/company-working-hours', requireSettingsManagement, async (
         res.json(payload);
     } catch (err) {
         log.error('PUT /settings/company-working-hours error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// «Меню агенції»: sections of a venue that an agency keeps hidden until they are brought back.
+router.get('/settings/agency-sections', requireSettingsManagement, (req, res) => {
+    if (!isAgency()) return res.status(404).json({ error: 'Режим виїзної агенції не увімкнено.' });
+    res.json({ available: AGENCY_SECTIONS, shown: agencySections() });
+});
+
+router.put('/settings/agency-sections', requireSettingsManagement, async (req, res) => {
+    try {
+        if (!isAgency()) return res.status(404).json({ error: 'Режим виїзної агенції не увімкнено.' });
+        const { shown } = req.body || {};
+        if (!Array.isArray(shown) || shown.some(key => !Object.hasOwn(AGENCY_SECTIONS, key))) {
+            return res.status(400).json({ error: 'Невідомий розділ меню.' });
+        }
+        const before = agencySections();
+        const saved = await saveAgencySections(pool, shown);
+        logAdminAction('agency_sections_update', 'settings', {
+            username: req.user?.username, target: PROFILE_KEY, details: { shown: saved, previous: before },
+            ip: req.ip, requestId: req.headers['x-request-id']
+        });
+        res.json({ available: AGENCY_SECTIONS, shown: saved });
+    } catch (err) {
+        log.error('PUT /settings/agency-sections error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

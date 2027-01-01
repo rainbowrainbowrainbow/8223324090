@@ -80,6 +80,13 @@ const Sidebar = (() => {
         '/reports',
         '#settings'
     ]);
+    // Sections of a venue that an agency hides until they are brought back in the settings (docs/specs/agency-mode.md).
+    const AGENCY_SECTION_HREFS = Object.freeze({
+        afisha: ['/afisha'],
+        tickets: ['/center?tab=tickets'],
+        kitchen: ['/programs#kitchen-cakes', '/programs#kitchen-menu', '/kitchen-queue'],
+        graduation: ['/graduation']
+    });
     const SIDEBAR_TIMELINE_MODES = Object.freeze([
         Object.freeze({ key: 'animators', label: 'Свята' }),
         Object.freeze({ key: 'rooms', label: 'Кімнати' })
@@ -2361,9 +2368,17 @@ const Sidebar = (() => {
         return !user?.accessContext?.status || user.accessContext.status === 'ready';
     }
 
+    function _agencyHidesItem(item, current) {
+        const profile = window.CrmOperatingProfile;
+        if (profile?.kind !== 'agency' || (current && current !== 'event_genix')) return false;
+        return Object.entries(AGENCY_SECTION_HREFS)
+            .some(([section, hrefs]) => hrefs.includes(item.href) && !profile.sections.includes(section));
+    }
+
     function _businessAllowsSidebarItem(item = {}, user = _getCurrentSidebarUser(),
         current = window.CrmBusinessContext?.current?.(user)) {
         if (item.href === '/kitchen-queue' && current !== 'event_genix') return false;
+        if (_agencyHidesItem(item, current)) return false;
         const moduleId = _businessModuleForItem(item);
         const api = window.CrmBusinessContext;
         if (moduleId === 'game' && _sidebarBusinessProfileForContext(current)?.gamificationAvailable !== true) return false;

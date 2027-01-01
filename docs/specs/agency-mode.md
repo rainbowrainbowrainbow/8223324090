@@ -1,0 +1,48 @@
+# Mobile party agency mode
+
+A company that buys the CRM may have no venue: its teams drive to the customer's home, kindergarten or cafe. The same code runs for it in its own copy (docs/specs/clean-start.md) with the agency mode on.
+
+## What must be
+
+- **One switch.** The `settings` row `operating_profile` of a prepared clean copy. `services/operatingProfile.js` is its only reader and writer. Without the row, and in any database that is not a prepared clean copy, everything works as before. The mode covers the company of the copy, never another registered business.
+- **Menu.** Afisha, tickets, kitchen, cakes, serving queue and graduation are hidden from everybody, the owner too. A holder of `manage_settings` can bring a section back. Hiding is not an access rule: the server keeps its own checks.
+- **Hours.** Bookings follow «Робочий час компанії», not the fixed hours of the first business.
+- **A party at an address.** The service place «У клієнта» (`room-offsite`) works like «На виніс»: it is never busy and satisfies the mandatory room. The form asks for the kind of place, the address and what to know on arrival. A preliminary party may be saved without an address; a confirmed one may not. One show may run in two places at once with different teams.
+- **Road.** Zones are typed by hand: name, minutes, fee. The party keeps its own copy of minutes and fee, so a later change of a zone does not rewrite it. Setup 30 min and packing 20 min by default, both editable.
+- **Clashes.** Between two parties of one host there must be enough time to pack, drive and set up. The drive between two parties is the longer of their two roads. The same address, or one party of several programmes, needs no drive. Saving is refused and says how many minutes are missing. Checked in the transaction of every write that changes time, host or place, before commit.
+- **Views** (chosen by the owner on 2027-01-01): the timeline for a manager, with the road drawn next to the party; for a host, the own route of the day with address, contact and a map link.
+- **Who sees an address.** People who may see customer contacts of a booking, and the hosts of that party until 7 days after it. Nobody else, by any request. The address lives in its own table `booking_visits` and never travels with a booking, event, chat card, history row or log.
+
+## What we do not do
+
+- No change to the protected booking contract (docs/TIMELINE_PROTECTED_SURFACE.md). The road is calculated next to `checkServerConflicts`, never inside.
+- The fee is shown with «не входить у суму» and is never added to a total, debt or receipt. That needs the owner's approval (AGENCY-TRAVEL-FEE-1).
+- Sections closed in a copy (recurring bookings, templates, leave requests and others) stay closed until the owner decides.
+- No paid maps, tracking, cars, route optimisation, pay for the road, or a mix of own rooms and visits.
+- Later steps: equipment list for the car; «Виїхали», «Ми на місці», «Завершено» buttons.
+
+## Migration
+
+`569_booking_visits.sql`: the table, no rows. Zones are a `settings` row. 570 and 571 are reserved for this work and unused so far.
+
+## Who can now see or do what
+
+Only in agency mode. Hosts of a party see its address, contact on site, note, road and times, without prices. Holders of `bookings.contacts.view` see all visits of their company, the fee only with `view_revenue`. Holders of `manage_settings` change zones and hidden sections. In other databases nobody gains or loses anything.
+
+## How to check
+
+On a clean copy in agency mode, 390 px and 1280 px, invented data:
+
+1. Create a party with an address and no room; a second one at the same time with another host: both are saved, also with the same show.
+2. Wednesday 10:00 is saved when the company's hours allow it and refused when they do not.
+3. A host is free at 15:20 and the road takes 45 min: a party at 15:30 is refused with the missing minutes. The same through editing, moving, replacing the host, a second host and the full form.
+4. Two people give the same host clashing parties at once: one is saved.
+5. Confirming without an address is refused.
+6. A host sees only the own route. Another host, a role without contacts and another company get no address from any endpoint.
+7. A database without the mode: the same booking tests, menu and refusals as before; `check:timeline-protected-surface` is green.
+
+Tests: `tests/agency-mode.test.js`, `npm run test:integration:agency-mode:isolated`.
+
+## Rollback
+
+`npm run operating-profile:set -- --database=<name> --profile=venue`. Saved parties stay with the place «У клієнта»; addresses stay in the table and are no longer served. Nothing is deleted.

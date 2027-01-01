@@ -189,6 +189,17 @@ const CONFIG = {
     GOOGLE_SHEETS_CSV: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRF9EgIT8-T_3vMO8L8dPRnXGZx3B-jrhsroSsEl0xYWlQgK1BFrcxi1awavvLSOxY9vPqcONRYpPk0/pub?gid=0&single=true&output=csv'
 };
 
+// An agency works by its own hours (services/operatingProfile.js). The grid has whole hours; the server checks minutes.
+if (typeof window !== 'undefined' && window.CrmOperatingProfile?.hours && !IS_MAYSTERNYA_DOLI_TIMELINE) {
+    const { weekday, weekend } = window.CrmOperatingProfile.hours;
+    const from = time => parseInt(time, 10);
+    const until = time => Math.min(23, parseInt(time, 10) + (time.endsWith(':00') ? 0 : 1));
+    Object.assign(CONFIG.TIMELINE, {
+        WEEKDAY_START: from(weekday.start), WEEKDAY_END: until(weekday.end),
+        WEEKEND_START: from(weekend.start), WEEKEND_END: until(weekend.end)
+    });
+}
+
 const DAYS = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота'];
 
 // Кольори категорій для canvas/minimap

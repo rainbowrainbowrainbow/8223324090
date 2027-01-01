@@ -2004,6 +2004,12 @@ async function showSettings() {
         if (canManageSettings) await loadWorkingHoursIntoModal();
     }
 
+    const agencySectionsSection = document.getElementById('settingsAgencySectionsSection');
+    if (agencySectionsSection) {
+        agencySectionsSection.hidden = !canManageSettings || window.CrmOperatingProfile?.kind !== 'agency';
+        if (!agencySectionsSection.hidden) await loadAgencySectionsIntoModal();
+    }
+
     const companyCardSection = document.getElementById('settingsCompanyCardSection');
     if (companyCardSection) {
         companyCardSection.hidden = !canManageSettings;
@@ -2032,6 +2038,46 @@ async function showSettings() {
     openModal(document.getElementById('settingsModal'));
 }
 
+function fillAgencySections({ available, shown }) {
+    document.getElementById('settingsAgencySections').innerHTML = Object.entries(available).map(([key, label]) =>
+        `<label><input type="checkbox" value="${escapeHtml(key)}"${shown.includes(key) ? ' checked' : ''}> ${escapeHtml(label)}</label>`).join('');
+}
+
+async function loadAgencySectionsIntoModal() {
+    const box = document.getElementById('settingsAgencySections');
+    const status = document.getElementById('settingsAgencySectionsStatus');
+    box.onchange = () => saveAgencySections(box, status);
+    try {
+        const response = await fetch(`${API_BASE}/settings/agency-sections`, { headers: getAuthHeaders(false) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        fillAgencySections(await response.json());
+        status.textContent = '';
+    } catch (err) {
+        console.warn('[AgencySections] settings load failed', err);
+        status.textContent = 'Не вдалося прочитати розділи меню. Відкрийте налаштування ще раз.';
+    }
+}
+
+async function saveAgencySections(box, status) {
+    const shown = [...box.querySelectorAll('input:checked')].map(input => input.value);
+    box.disabled = true;
+    try {
+        const response = await fetch(`${API_BASE}/settings/agency-sections`, {
+            method: 'PUT', headers: getAuthHeaders(), body: JSON.stringify({ shown })
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result) throw new Error(result?.error || 'Не вдалося зберегти розділи меню');
+        fillAgencySections(result);
+        status.textContent = 'Збережено. Меню зміниться, коли сторінку відкриють знову.';
+    } catch (err) {
+        status.textContent = err.message;
+        showNotification(err.message, 'error');
+        await loadAgencySectionsIntoModal();
+    } finally {
+        box.disabled = false;
+    }
+}
+
 function workingHoursInputs() {
     const input = (id) => document.getElementById(id);
     return {
@@ -2048,6 +2094,10 @@ function fillWorkingHours(hours) {
 }
 
 async function loadWorkingHoursIntoModal() {
+    if (window.CrmOperatingProfile?.kind === 'agency') {
+        document.getElementById('settingsWorkingHoursHint').textContent =
+            'У ці години можна ставити свята. Нагадування «За тиждень» у чаті приходить на початок робочого дня.';
+    }
     const save = document.getElementById('settingsWorkingHoursSave');
     const status = document.getElementById('settingsWorkingHoursStatus');
     save.disabled = true;

@@ -844,6 +844,7 @@ async function initializeRuntime() {
     await initializeDatabaseWithSchemaFence();
     // Menus, pages and messages read the company card from memory, so it is ready before the first request.
     await require('./services/companyCard').loadCompanyCard(pool);
+    await require('./services/operatingProfile').loadOperatingProfile(pool);
     if (frontlinePilotTarget) frontlinePilotInstance = await initializePilotInstance(pool);
 }
 

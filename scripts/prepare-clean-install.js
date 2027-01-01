@@ -9,9 +9,11 @@
  * Usage (see docs/specs/clean-start.md):
  *   DATABASE_URL=... BOOTSTRAP_CREATOR_USERNAME=... BOOTSTRAP_CREATOR_PASSWORD=...
  *   BOOTSTRAP_CREATOR_NAME=... npm run clean-install:prepare -- --database=<name> --company="<name>"
+ *   [--profile=agency]   a mobile party agency without its own venue (docs/specs/agency-mode.md)
  */
 const bcrypt = require('bcryptjs');
 const { getBootstrapCreator } = require('../db/userSeedPolicy');
+const { PROFILES } = require('../services/operatingProfile');
 
 const MIN_PASSWORD_LENGTH = 12;
 const MAX_COMPANY_LENGTH = 80; // businesses.short_label
@@ -20,10 +22,12 @@ function readOptions(argv, env) {
     const option = name => (argv.find(arg => arg.startsWith(`--${name}=`)) || '').slice(name.length + 3).trim();
     const database = option('database');
     const company = option('company');
+    const profile = option('profile') || 'venue';
     if (!database) throw new Error('Name the new database: --database=<name>');
     if (!company || company.length > MAX_COMPANY_LENGTH) {
         throw new Error(`Name the company, up to ${MAX_COMPANY_LENGTH} characters: --company="<name>"`);
     }
+    if (!PROFILES.includes(profile)) throw new Error(`Unknown --profile=${profile}. Use ${PROFILES.join(' or ')}`);
     if (env.FRONTLINE_PILOT_MODE) throw new Error('A clean copy cannot be prepared in pilot mode');
     const owner = getBootstrapCreator(env);
     if (!owner.enabled) {
@@ -35,11 +39,11 @@ function readOptions(argv, env) {
     if (owner.password.length < MIN_PASSWORD_LENGTH) {
         throw new Error(`BOOTSTRAP_CREATOR_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters`);
     }
-    return { database, company, owner };
+    return { database, company, owner, profile };
 }
 
 async function main() {
-    const { database, company, owner } = readOptions(process.argv.slice(2), process.env);
+    const { database, company, owner, profile } = readOptions(process.argv.slice(2), process.env);
     // Loaded after validation: requiring db creates the connection pool.
     const { pool, initDatabase } = require('../db');
     const { runMigrations } = require('../db/migrate');
@@ -61,7 +65,7 @@ async function main() {
         await runMigrations(pool, { schemaLockAlreadyHeld: true });
         await initDatabase();
         const passwordHash = await bcrypt.hash(owner.password, 10);
-        const result = await finishCleanInstall(client, { owner: { ...owner, passwordHash }, company });
+        const result = await finishCleanInstall(client, { owner: { ...owner, passwordHash }, company, profile });
         console.log(`Clean copy is ready in "${database}": ${result.clearedTables} tables cleared, owner "${owner.username}" created.`);
     } finally {
         if (locked) await unlockSchemaMigrations(client).catch(() => {});

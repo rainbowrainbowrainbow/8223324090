@@ -4,6 +4,7 @@
 const { pool } = require('../db');
 const { normalizePinataFields, buildPinataServices } = require('./pinataMode');
 const { normalizeTimelineContext, DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
+const { agencyHours, isAgency } = require('./operatingProfile');
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
 const { isActivityCategory } = require('../js/timeline-interaction-model');
 
@@ -99,7 +100,8 @@ function bookingDateIsWeekend(dateStr) {
 
 function bookingWorkingHoursForDate(dateStr) {
     const isWeekend = bookingDateIsWeekend(dateStr);
-    const hours = isWeekend ? BOOKING_WORKING_HOURS.weekend : BOOKING_WORKING_HOURS.weekday;
+    const days = agencyHours() || BOOKING_WORKING_HOURS;
+    const hours = isWeekend ? days.weekend : days.weekday;
     return {
         ...hours,
         isWeekend,
@@ -891,6 +893,8 @@ async function checkServerDuplicate(client, date, programId, time, duration, exc
     // v43.10.0: custom programs ("Інше") share programId but are independent — never dedupe
     if (programId === 'custom') return null;
     const context = normalizeTimelineContext(businessContext);
+    // Two teams of an agency may run the same show in two places at once.
+    if (isAgency(context)) return null;
     const excludeIds = [...new Set(
         (Array.isArray(excludeId) ? excludeId : [excludeId])
             .map(value => String(value || '').trim())

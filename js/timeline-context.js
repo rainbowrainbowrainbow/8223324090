@@ -590,7 +590,22 @@
         return normalized;
     }
 
-    function normalizeDisplaySettings(value, ctx = currentContext()) {
+    // The same rule as agencyTimelineDisplay in services/operatingProfile.js.
+    function agencyDisplay(value, ctx) {
+        const profile = window.CrmOperatingProfile;
+        if (profile?.kind !== 'agency' || ctx?.key !== 'event_genix') return value;
+        const afisha = profile.sections.includes('afisha');
+        return {
+            ...value,
+            roomTimelineEnabled: false,
+            parkKitchenMode: profile.sections.includes('kitchen') ? value?.parkKitchenMode : 'without_kitchen',
+            enabledModules: { ...value?.enabledModules, afisha },
+            timelineFeatures: { ...value?.timelineFeatures, afisha }
+        };
+    }
+
+    function normalizeDisplaySettings(input, ctx = currentContext()) {
+        const value = agencyDisplay(input, ctx);
         const fallbackMode = defaultDisplayMode(ctx);
         const rawMode = String(value?.mode || '');
         const mode = value?.timelineEnabled === false || rawMode === 'disabled'

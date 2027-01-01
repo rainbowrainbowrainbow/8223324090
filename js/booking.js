@@ -20664,7 +20664,7 @@ async function shiftBookingTime(bookingId, minutes) {
         const bookingDate = new Date(booking.date);
         const isWeekend = bookingDate.getDay() === 0 || bookingDate.getDay() === 6;
         const dayStart = isWeekend ? CONFIG.TIMELINE.WEEKEND_START * 60 : CONFIG.TIMELINE.WEEKDAY_START * 60;
-        const dayEnd = CONFIG.TIMELINE.WEEKEND_END * 60;
+        const dayEnd = (isWeekend ? CONFIG.TIMELINE.WEEKEND_END : CONFIG.TIMELINE.WEEKDAY_END) * 60;
 
         if (newStart < dayStart || newEnd > dayEnd) {
             showNotification('Час виходить за межі робочого дня!', 'error');

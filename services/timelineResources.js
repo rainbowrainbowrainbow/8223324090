@@ -10,6 +10,7 @@ const { getVisibleBookingScope, buildTimelineBookingVisibilityScope, usesParkIns
 const { resolveCapability } = require('./accountAccessPolicy');
 const { filterGameZoneResources, hasGameZoneTimelineScope, usesGameZoneResourceView } = require('./gameZoneAccess');
 const { canAccessBusinessContext } = require('./businessContext');
+const { agencyTimelineDisplay } = require('./operatingProfile');
 
 const TIMELINE_DISPLAY_MODES = new Set(['disabled', 'simple', 'specialist', 'park', 'education']);
 const TIMELINE_PARK_KITCHEN_MODES = new Set(['with_kitchen', 'without_kitchen']);
@@ -183,7 +184,8 @@ function normalizeToggleRecord(value, defaults, allowedKeys) {
     return normalized;
 }
 
-function normalizeTimelineDisplaySettings(value, context) {
+function normalizeTimelineDisplaySettings(input, context) {
+    const value = agencyTimelineDisplay(input, normalizeTimelineContext(context));
     const rawMode = String(value?.mode || '').trim();
     const explicitDisabled = value?.timelineEnabled === false || rawMode === 'disabled';
     const mode = explicitDisabled ? 'disabled' : normalizeTimelineDisplayMode(rawMode, context);

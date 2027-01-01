@@ -5,6 +5,7 @@
  * when the page is served (middleware/versionedHtml.js), so browser code holds no company data.
  */
 const { companyCard, companyTexts, LOGO_CUSTOM } = require('./companyCard');
+const { operatingProfileForPage } = require('./operatingProfile');
 
 const PLACE = /<!-- company:([a-z-]+) -->/g;
 
@@ -28,8 +29,9 @@ function companyPageData(withLogo) {
 }
 
 function data(withLogo) {
-    const json = JSON.stringify(companyPageData(withLogo)).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, '');
-    return `<script>window.CrmCompany=${json};</script>`;
+    const json = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, '');
+    const profile = operatingProfileForPage();
+    return `<script>window.CrmCompany=${json(companyPageData(withLogo))};${profile ? `window.CrmOperatingProfile=${json(profile)};` : ''}</script>`;
 }
 
 function mailLink(query = '') {

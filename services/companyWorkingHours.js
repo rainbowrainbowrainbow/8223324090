@@ -7,6 +7,7 @@
  */
 const { settingsCache } = require('./cache');
 const { BOOKING_WORKING_HOURS, bookingDateIsWeekend, timeToMinutes } = require('./booking');
+const { agencyHours, isAgency, loadOperatingProfile } = require('./operatingProfile');
 const { addDays, kyivWallTimeToUtc, todayKyivDate } = require('./taskScheduling');
 
 const COMPANY_WORKING_HOURS_KEY = 'company_working_hours';
@@ -33,7 +34,7 @@ async function loadCompanyWorkingHours(db) {
     }
     let stored = null;
     try { stored = JSON.parse(raw); } catch (err) { stored = null; }
-    return normalizeCompanyWorkingHours(stored) || normalizeCompanyWorkingHours(BOOKING_WORKING_HOURS);
+    return normalizeCompanyWorkingHours(stored) || normalizeCompanyWorkingHours(agencyHours() || BOOKING_WORKING_HOURS);
 }
 
 async function saveCompanyWorkingHours(db, value) {
@@ -44,6 +45,7 @@ async function saveCompanyWorkingHours(db, value) {
         [COMPANY_WORKING_HOURS_KEY, JSON.stringify(hours)]
     );
     settingsCache.invalidate(COMPANY_WORKING_HOURS_KEY);
+    if (isAgency()) await loadOperatingProfile(db);
     return hours;
 }
 

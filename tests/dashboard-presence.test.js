@@ -167,7 +167,7 @@ test('polling dashboard widgets never makes anyone online; team_online only show
             queries.push({ text, params });
             if (/SELECT u\.id FROM users u WHERE u\.id = ANY/.test(text)) return { rows: params[0].map(id => ({ id })) };
             if (/FROM users u/.test(text)) {
-                return { rows: params[0].map(id => ({ id, username: `user${id}`, name: `User ${id}`, role: 'admin', user_last_seen_at: null })) };
+                return { rows: params[0].map(id => ({ id, username: `user${id}`, name: `User ${id}`, role: 'admin', user_last_seen_at: null, online_total: params[0].length })) };
             }
             throw new Error(`Unexpected query: ${text}`);
         }

@@ -89,7 +89,7 @@ test('dashboard opens with a widget workspace and no drawing canvas, catalog mod
 
 test('dashboard page loads only the live dashboard styles, in their order', () => {
     const imports = [...read('dashboard.html').matchAll(/href="css\/(dashboard-(?!announcements)[^"?]+)\?v=/g)].map(match => match[1]);
-    assert.deepEqual(imports, ['dashboard-shell.css', 'dashboard-widgets.css', 'dashboard-widgets-primitives.css', 'dashboard-day.css', 'dashboard-settings.css', 'dashboard-legacy.css']);
+    assert.deepEqual(imports, ['dashboard-shell.css', 'dashboard-widgets.css', 'dashboard-widgets-primitives.css', 'dashboard-day.css', 'dashboard-settings.css', 'dashboard-legacy.css', 'dashboard-puzzle.css']);
     for (const retired of ['dashboard-board.css', 'dashboard-work-queue.css', 'dashboard-scene.css']) {
         assert.equal(fs.existsSync(path.join(ROOT, 'css', retired)), false, `${retired} should be deleted`);
     }

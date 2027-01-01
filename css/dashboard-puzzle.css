@@ -1,0 +1,397 @@
+/**
+ * css/dashboard-puzzle.css — the dashboard «Пазл»: screens of pieces, arranging, sheets (js/dashboard-puzzle.js).
+ * Colours come from the --dash-* tokens of css/dashboard-shell.css; here are only those a piece needs besides them.
+ */
+.puzzle {
+    --pz-bar: #047857;
+    --pz-bar-soft: #a7d9c6;
+    --pz-lead: #065f46;
+    --pz-warning-soft: #fffbeb;
+    --pz-numbers: "Space Grotesk", Inter, system-ui, sans-serif;
+    --pz-window: var(--eg-viewport-height, 100vh);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: calc(var(--pz-window) - var(--pz-top, 64px) - var(--pz-bottom, 0px));
+    border-radius: 20px;
+    background: var(--dash-canvas);
+    color: var(--dash-text);
+    font: 400 14px/1.4 Inter, system-ui, sans-serif;
+}
+
+/* The shell's own height follows a zoom by two fingers, and the cards would change their places under them. */
+@supports (height: 100dvh) {
+    .puzzle { --pz-window: 100dvh; }
+}
+
+.dark-mode .puzzle {
+    --pz-bar: #34d399;
+    --pz-bar-soft: #28594b;
+    --pz-lead: #0b4a39;
+    --pz-warning-soft: #38301c;
+}
+
+.puzzle[hidden],
+.puzzle [hidden] { display: none !important; }
+/* The shell is as high as the window and has the phone's menu below it; one screen must not scroll by that menu. */
+body[data-crm-page="dashboard"]:has(.puzzle:not([hidden])) .main-app { min-height: 0; }
+.puzzle *,
+.puzzle *::before,
+.puzzle *::after { box-sizing: border-box; min-width: 0; }
+.puzzle :is(button, input) { margin: 0; font: inherit; color: inherit; }
+.puzzle button { padding: 0; border: 0; background: none; cursor: pointer; }
+.puzzle button:disabled { opacity: .4; cursor: default; }
+.puzzle a { color: inherit; text-decoration: none; }
+.puzzle :is(h2, h3, p, ul, ol) { margin: 0; padding: 0; list-style: none; }
+.puzzle :is(button, a, input, .pz-screens):focus-visible { outline: 3px solid #10b981; outline-offset: 2px; }
+.puzzle svg { flex: none; }
+
+/* --- Tabs, notice, place --- */
+
+.pz-bar,
+.pz-foot { container: pz-strip / inline-size; }
+.pz-bar { padding: 6px 10px 0; }
+.pz-bar > div { display: flex; align-items: center; gap: 4px; }
+.pz-tabs { position: relative; flex: 1; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.pz-tabs::-webkit-scrollbar,
+.pz-screens::-webkit-scrollbar { display: none; }
+.puzzle .pz-tabs button { flex: none; min-height: 44px; padding: 0 12px; border-radius: 12px; font-weight: 600; color: var(--dash-muted); white-space: nowrap; }
+.puzzle .pz-tabs button:not([aria-current]):hover { background: var(--dash-hover); }
+.puzzle .pz-tabs [aria-current] { background: var(--dash-accent-soft); color: var(--dash-accent); }
+.pz-tabs button:focus-visible { outline-offset: -3px; }
+.pz-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+
+.puzzle .pz-button {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--dash-border);
+    border-radius: 12px;
+    background: var(--dash-surface);
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+.puzzle .pz-button:hover:not(:disabled) { background: var(--dash-hover); }
+.puzzle .pz-button.is-main,
+.puzzle .pz-button.is-main:hover { border-color: var(--dash-accent-fill); background: var(--dash-accent-fill); color: #fff; }
+.puzzle .pz-button.is-danger { color: var(--dash-danger); }
+.puzzle .pz-button > span { overflow: hidden; text-overflow: ellipsis; }
+.puzzle .pz-icon { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--dash-muted); }
+.puzzle .pz-icon:hover:not(:disabled) { background: var(--dash-hover); }
+.puzzle .pz-fresh { min-height: 44px; padding: 0 8px; border-radius: 12px; color: var(--dash-muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.puzzle .pz-fresh:hover { color: var(--dash-accent); }
+.pz-fresh[aria-busy="true"] { opacity: .5; }
+
+.pz-notice { display: flex; align-items: center; gap: 8px; margin: 6px 10px 0; padding: 4px 6px 4px 12px; min-height: 44px; border-radius: 12px; background: var(--pz-warning-soft); color: var(--dash-warning); font-weight: 600; font-size: 13.5px; line-height: 1.3; }
+.pz-notice > span { flex: 1; }
+.puzzle .pz-notice .pz-button { padding: 0 12px; background: none; border-color: currentColor; }
+
+.pz-foot > div { display: flex; align-items: center; justify-content: center; gap: 2px; min-height: 46px; padding: 0 8px; }
+.pz-where { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; min-width: 150px; color: var(--dash-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.pz-where .pz-fresh { display: none; }
+@container pz-strip (max-width: 700px) {
+    .pz-actions :is(.pz-fresh, .pz-classic),
+    .pz-settings > span { display: none; }
+    .puzzle .pz-settings { width: 44px; padding: 0; }
+    .pz-where { flex: 1; }
+    .pz-where .pz-fresh { display: block; }
+}
+@container pz-strip (max-width: 320px) {
+    .puzzle .pz-where .pz-fresh { min-height: 26px; }
+}
+
+/* --- Screens and pieces --- */
+
+.pz-screens { flex: 1 1 auto; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; border-radius: 12px; }
+.puzzle .pz-screens:focus-visible { outline-offset: -3px; }
+.pz-screen {
+    flex: 0 0 100%;
+    display: grid;
+    gap: 10px;
+    grid-template: repeat(var(--pz-rows, 4), minmax(104px, 1fr)) / repeat(var(--pz-columns, 2), minmax(0, 1fr));
+    padding: 10px;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+}
+
+.pz-piece {
+    position: relative;
+    container-type: size;
+    border: 1px solid var(--dash-border);
+    border-radius: 16px;
+    background: var(--dash-surface);
+    color: var(--dash-text);
+    box-shadow: var(--dash-shadow);
+}
+.pz-content { display: flex; flex-direction: column; height: 100%; padding: 0 14px 10px; overflow: hidden; border-radius: 15px; }
+.pz-piece.is-lead {
+    --dash-surface: var(--pz-lead);
+    --dash-text: #fff;
+    --dash-muted: #c9f0e0;
+    --dash-border: rgba(255, 255, 255, .2);
+    --dash-warning: #fde68a;
+    --dash-danger: #fecaca;
+    --dash-accent: #fff;
+    border-color: transparent;
+}
+
+.puzzle .pz-head { flex: none; font-size: 14px; }
+.puzzle .pz-head > * { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; font: 600 14px/1.2 Inter, system-ui, sans-serif; letter-spacing: 0; color: var(--dash-muted); text-align: start; }
+.puzzle .pz-head > :is(a, button):hover { color: var(--dash-accent); }
+.puzzle .pz-head > :is(a, button):focus-visible { outline-offset: -3px; border-radius: 12px; }
+.pz-title { flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pz-title b { font: 700 18px/1 var(--pz-numbers); color: var(--dash-text); font-variant-numeric: tabular-nums; }
+.pz-more,
+.pz-old { flex: none; font-size: 13px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pz-old { color: var(--dash-warning); }
+
+.pz-number { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding-bottom: 6px !important; }
+.pz-number b { font: 700 27px/1.15 var(--pz-numbers); letter-spacing: -.01em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pz-number span { color: var(--dash-muted); }
+.pz-number small { display: none; }
+.pz-number .is-warning { color: var(--dash-warning); }
+.pz-number .is-danger { color: var(--dash-danger); }
+.is-lead .pz-number b { font-size: 34px; }
+
+/* --pz-line is the lowest height of a row: fit() in the script counts by it how many rows have a place. */
+.pz-rows { --pz-line: 44px; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pz-rows > li { flex: 1 1 var(--pz-line); min-height: var(--pz-line); max-height: calc(var(--pz-line) + 12px); border-top: 1px solid var(--dash-border); }
+.pz-rows > li > * { height: 100%; min-height: calc(var(--pz-line) - 1px); display: flex; align-items: center; gap: 10px; }
+.pz-rows svg { color: var(--dash-muted); }
+.pz-row-title { flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.25; overflow-wrap: anywhere; }
+.pz-rows small { flex: none; max-width: 46%; font-size: 13px; line-height: 1.2; color: var(--dash-muted); text-align: end; font-variant-numeric: tabular-nums; }
+.pz-rows .is-danger :is(small, svg) { color: var(--dash-danger); }
+.pz-rows .is-warning :is(small, svg) { color: var(--dash-warning); }
+.pz-rows .is-sum small { font-size: 15px; font-weight: 600; color: var(--dash-text); }
+.pz-rows .is-done { color: var(--dash-muted); }
+.pz-rows .is-done svg { color: var(--dash-accent); }
+.pz-rows a:hover .pz-row-title { text-decoration: underline; }
+.puzzle .pz-rows a:focus-visible { outline-offset: -3px; border-radius: 10px; }
+.pz-rows.is-one { flex: none; }
+.pz-rows.is-line { --pz-line: 36px; }
+
+
+.pz-message,
+.pz-empty,
+.pz-wait { flex: 1; display: grid; place-content: center; justify-items: center; gap: 6px; text-align: center; color: var(--dash-muted); line-height: 1.3; }
+.pz-message b { color: var(--dash-text); font-weight: 600; }
+.pz-message.is-error svg { color: var(--dash-danger); }
+.pz-message .pz-button { margin-top: 4px; }
+.pz-wait { place-content: stretch; align-content: center; justify-items: start; }
+.pz-wait i { width: 70%; height: 12px; border-radius: 6px; background: var(--dash-hover); animation: pz-wait 1.2s ease-in-out infinite alternate; }
+.pz-wait i:first-child { width: 38%; height: 26px; }
+.pz-wait i:nth-child(3) { width: 54%; }
+@keyframes pz-wait { to { opacity: .45; } }
+.pz-screen > :is(.pz-message, .pz-empty, .pz-wait) { grid-area: 1 / 1 / -1 / -1; }
+
+.pz-empty,
+.puzzle .pz-free { border: 2px dashed var(--dash-border); border-radius: 16px; color: var(--dash-muted); }
+.puzzle .pz-free { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.puzzle .pz-free:hover { border-color: var(--pz-bar-soft); color: var(--dash-accent); }
+
+/* --- Shapes: s a number, m one line, l a card, x a wide card --- */
+
+.pz-piece[data-shape="s"] .pz-content { padding: 0 12px 10px; }
+.pz-piece[data-shape="s"] .pz-head > * { gap: 6px; font-size: 13px; }
+.pz-piece[data-shape="s"] .pz-head :is(a, button) > svg:last-child { display: none; }
+/* A small piece opens its list from any place, not only from the title. */
+.pz-piece:is([data-shape="s"], [data-shape="m"]) .pz-head > :is(a, button)::after { content: ""; position: absolute; inset: 0; border-radius: 15px; }
+.pz-piece[data-shape="m"] .pz-rows a { position: relative; }
+.pz-piece[data-shape="s"] .pz-number { display: block; margin-top: auto; padding: 0 !important; }
+/* A long value such as a sum or hours gets smaller in fit() instead of losing its end. */
+.pz-piece[data-shape="s"] .pz-number b { display: block; font-size: 30px; }
+.pz-piece[data-shape="s"] .pz-number span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 1.25; }
+.pz-piece:is([data-shape="s"], [data-shape="m"]) .pz-message { grid-template-columns: auto minmax(0, 1fr) auto; place-content: center stretch; align-items: center; justify-items: start; gap: 2px 10px; text-align: start; }
+.pz-piece:is([data-shape="s"], [data-shape="m"]) .pz-message > :is(b, span) { grid-column: 2; font-size: 13px; line-height: 1.25; }
+.pz-piece[data-shape="m"] .pz-message:not(.is-empty) > svg { grid-row: span 2; }
+.puzzle .pz-piece[data-shape="m"] .pz-message .pz-button { grid-area: 1 / 3 / span 2; margin: 0; }
+.pz-piece[data-shape="s"] .pz-message { align-content: end; gap: 6px 8px; }
+.pz-piece[data-shape="s"] .pz-message > span { display: none; }
+.pz-piece[data-shape="s"] .pz-message > :is(b, svg) { grid-row: 1; }
+.pz-piece[data-shape="s"] .pz-message > svg { width: 20px; }
+.pz-piece[data-shape="s"] .pz-message.is-error { gap: 3px; }
+.pz-piece[data-shape="s"] .pz-message.is-error > svg { display: none; }
+.pz-piece[data-shape="s"] .pz-message.is-error > b { grid-column: 1 / -1; }
+.puzzle .pz-piece[data-shape="s"] .pz-message .pz-button { grid-area: 2 / 1 / 3 / -1; margin: 0; padding: 0 12px; font-size: 13px; }
+.pz-piece[data-shape="m"] :is(.pz-steps, .pz-week) { margin-top: auto; }
+
+/* The tight look, see fit() in the script. */
+.puzzle .is-tight:is([data-shape="s"], [data-shape="m"]) :is(.pz-head > *, .pz-number span, .pz-row-title) { font-size: 12px; }
+.puzzle .is-tight .pz-week span { display: none; }
+.is-tight[data-shape="s"] .pz-title { -webkit-line-clamp: 3; }
+@container (min-height: 165px) {
+    .is-tight .pz-rows:not(.is-one, .is-line) { --pz-line: 62px; }
+    .is-tight .pz-rows:not(.is-one, .is-line) > li > * { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-content: center; gap: 1px 10px; }
+    .is-tight .pz-rows:not(.is-one, .is-line) > li > * > svg { grid-row: span 2; }
+    .is-tight .pz-rows:not(.is-one, .is-line) small { max-width: none; text-align: start; }
+}
+
+/* Where there is less room, something goes away whole; nothing is cut. */
+@container (max-width: 300px) {
+    .puzzle .pz-week span { display: none; }
+}
+@container (max-height: 260px) {
+    .pz-piece[data-shape="l"] .has-brief > span { display: none; }
+    .pz-piece[data-shape="l"] .has-brief > small { display: block; color: var(--dash-muted); font-size: 14px; }
+}
+@container (max-height: 140px) {
+    .pz-piece[data-shape="m"] .pz-week span { display: none; }
+}
+@container (max-width: 145px) and (max-height: 140px) {
+    .pz-piece[data-shape="s"] .pz-message.is-error > b { display: none; }
+    .pz-piece[data-shape="s"] .pz-message.is-error > svg { display: block; }
+}
+@container (max-height: 126px) {
+    .pz-piece[data-shape="m"] :is(.pz-week, .is-error > span) { display: none; }
+    .puzzle .pz-piece[data-shape="s"] .pz-head > * { min-height: 34px; }
+    .pz-piece[data-shape="s"] .pz-content { padding-bottom: 8px; }
+    .pz-piece[data-shape="s"] .pz-number b { max-height: 30px; font-size: 26px; }
+}
+@container (max-width: 340px) and (max-height: 140px) {
+    .pz-piece[data-shape="m"] .pz-steps,
+    .pz-piece[data-shape="m"] .has-brief > span { display: none; }
+    .pz-piece[data-shape="m"] .has-brief > small { display: block; color: var(--dash-muted); font-size: 14px; }
+}
+@container (max-width: 135px) {
+    .pz-piece[data-shape="s"] .pz-head svg { display: none; }
+    .pz-piece[data-shape="s"] .pz-content { padding-inline: 10px; }
+}
+@container (min-width: 620px) {
+    .pz-rows:not(.is-one) { --pz-side: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(var(--pz-line), 56px); gap: 0 24px; }
+    .pz-rows:not(.is-one) > li { max-height: none; }
+}
+
+/* --- Charts --- */
+
+.pz-steps { flex: none; display: flex; gap: 5px; padding: 2px 0 8px; }
+.pz-steps i { flex: 1; height: 7px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--dash-warning); }
+.pz-steps .is-done { background: var(--pz-bar); box-shadow: none; }
+
+.puzzle .pz-week { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: auto; }
+.pz-week li { padding: 5px 0; border-radius: 9px; background: var(--dash-subtle); color: var(--dash-muted); font-size: 13px; line-height: 1.25; text-align: center; }
+.pz-week b { display: block; font-weight: 500; }
+.pz-week span { display: block; letter-spacing: -.02em; white-space: nowrap; }
+.pz-week .is-work { background: var(--dash-accent-soft); color: var(--dash-text); }
+.pz-week .is-work b { font-weight: 700; }
+.pz-week .is-today { box-shadow: inset 0 0 0 2px var(--pz-bar); }
+
+.pz-unit { flex: none; border-top: 1px solid var(--dash-border); padding-top: 6px !important; color: var(--dash-muted); font-size: 13px; line-height: 1.25; }
+.puzzle .pz-bars { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / repeat(7, minmax(0, 1fr)); gap: 6px; }
+.pz-bars li { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; color: var(--dash-muted); font-size: 13px; line-height: 17px; text-align: center; }
+.pz-bars b { color: var(--dash-text); font-weight: 600; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pz-bars i { width: 100%; max-width: 44px; height: max(2px, calc((100% - 34px) * var(--pz-part))); border: solid var(--pz-bar); border-width: 1px 1px 0; border-radius: 4px 4px 0 0; background: var(--pz-bar-soft); }
+.pz-bars .is-today { color: var(--dash-text); font-weight: 600; }
+.pz-bars .is-today i { background: var(--pz-bar); }
+
+.pz-stages { --pz-line: 26px; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; overflow: hidden; }
+.pz-stages li { flex: 0 1 var(--pz-line); min-height: var(--pz-line); display: grid; grid-template-columns: minmax(84px, 34%) 1fr auto; align-items: center; gap: 8px; }
+.pz-stages span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pz-stages i { height: 14px; }
+.pz-stages u { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--pz-bar); }
+.pz-stages b { min-width: 22px; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.pz-lanes { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.pz-hours,
+.is-wide .pz-lines > div { display: grid; grid-template-columns: minmax(92px, 16%) 1fr; gap: 8px; }
+.pz-hours { flex: none; height: 20px; color: var(--dash-muted); font-size: 13px; }
+.pz-hours div { position: relative; }
+.pz-hours s { position: absolute; text-decoration: none; font-variant-numeric: tabular-nums; }
+.pz-lines { --pz-line: 32px; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pz-lines > div { flex: 1 1 var(--pz-line); min-height: var(--pz-line); max-height: 100px; border-top: 1px solid var(--dash-border); }
+.pz-lines b { align-self: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 1.15; }
+.pz-lines > div > div { position: relative; }
+.pz-lines i {
+    position: absolute;
+    inset-block: 3px;
+    display: flex;
+    align-items: center;
+    padding: 0 5px;
+    overflow: hidden;
+    border: 1px solid var(--pz-bar-soft);
+    border-radius: 8px;
+    background: var(--dash-accent-soft);
+    font-size: 13px;
+    font-style: normal;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.pz-lines i span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.2; }
+.pz-lines .is-now { border-color: var(--pz-bar); }
+.pz-lines .is-over { border-color: var(--dash-border); background: var(--dash-subtle); color: var(--dash-muted); }
+.pz-lines .is-unsure { border: 1.5px dashed var(--dash-warning); background: var(--pz-warning-soft); color: var(--dash-warning); }
+.pz-lines em { position: absolute; inset-block: 0; width: 2px; background: var(--dash-danger); }
+.pz-lanes:not(.is-wide) .pz-lines { --pz-line: 46px; }
+.pz-lanes:not(.is-wide) .pz-lines > div { display: flex; flex-direction: column; padding-bottom: 5px; border: 0; }
+.pz-lanes:not(.is-wide) .pz-lines b { align-self: flex-start; max-width: 100%; color: var(--dash-muted); font-weight: 500; line-height: 1.3; }
+.pz-lanes:not(.is-wide) .pz-lines > div > div { flex: 1; border-radius: 8px; background: var(--dash-subtle); }
+.pz-lanes:not(.is-wide) .pz-lines i { inset-block: 0; padding: 0; justify-content: center; }
+
+/* --- Arranging --- */
+
+/* A press that missed a piece chooses no words. */
+.is-editing { -webkit-user-select: none; user-select: none; }
+.is-editing .pz-piece { border-style: dashed; }
+.is-editing .pz-content { opacity: .72; }
+.is-editing .pz-head > * { padding-inline-end: 32px; }
+.is-editing .is-picked { border: 2px solid var(--pz-bar); }
+.is-editing .is-picked .pz-content { opacity: 1; }
+/* The knob on the side: pieces of a puzzle hold each other. */
+.is-editing .pz-piece:not(.is-last)::after { content: ""; position: absolute; z-index: 2; inset-inline-end: -12px; top: calc(50% - 10px); width: 20px; height: 20px; border: 1px dashed var(--dash-border); border-radius: 50%; background: var(--dash-surface); clip-path: inset(0 0 0 42%); }
+.is-editing .is-picked:not(.is-last)::after { border: 2px solid var(--pz-bar); }
+.puzzle .pz-pick { position: absolute; z-index: 3; inset: 0; width: 100%; border-radius: 15px; cursor: grab; }
+.pz-grip { position: absolute; z-index: 4; top: 0; inset-inline-end: 0; width: 44px; height: 44px; display: grid; place-items: center; color: var(--dash-text); cursor: grab; touch-action: none; }
+.pz-piece.is-dragged { opacity: .35; }
+.puzzle .is-target { outline: 3px solid var(--pz-bar); outline-offset: 2px; }
+.pz-piece.is-ghost { position: fixed; z-index: 1200; margin: 0; pointer-events: none; opacity: .92; box-shadow: 0 18px 40px rgba(0, 0, 0, .28); }
+
+.pz-tools { position: sticky; z-index: 5; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--dash-border); border-radius: 0 0 20px 20px; background: var(--dash-surface); }
+.pz-tools > strong { flex: 1 1 auto; font-weight: 600; }
+.puzzle .pz-tools .pz-button { flex: 0 1 auto; max-width: 260px; }
+.pz-sizes { flex: 0 1 380px; display: flex; overflow: hidden; border: 1px solid var(--dash-border); border-radius: 12px; }
+.puzzle .pz-sizes button { flex: 1; min-height: 44px; font-size: 13.5px; font-weight: 600; }
+.puzzle .pz-sizes button + button { border-inline-start: 1px solid var(--dash-border); }
+.puzzle .pz-sizes [aria-pressed="true"] { background: var(--dash-accent-fill); color: #fff; }
+.pz-sizes button:focus-visible { outline-offset: -3px; }
+
+/* --- Sheets: a drawer on the right, from below on a phone, a question in the middle --- */
+
+.pz-sheet { position: fixed; inset: 0 0 0 auto; width: 400px; max-width: 100%; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--dash-surface); color: var(--dash-text); font-size: 14px; }
+.pz-sheet[open] { display: flex; flex-direction: column; }
+.pz-sheet::backdrop { background: rgba(8, 14, 22, .5); }
+.pz-sheet > header { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--dash-border); }
+.puzzle .pz-sheet h2 { flex: 1; font: 600 16px/1.3 Inter, system-ui, sans-serif; letter-spacing: 0; color: var(--dash-text); }
+.pz-sheet-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.pz-sheet-body > :is(ul, div) { flex: none; width: 100%; }
+.puzzle .pz-sheet h3 { margin-top: 10px; font: 600 14px/1.3 Inter, system-ui, sans-serif; letter-spacing: 0; color: var(--dash-muted); }
+.pz-hint { color: var(--dash-muted); font-size: 13px; line-height: 1.4; }
+.pz-rows.is-full { --pz-side: 1; display: flex; overflow: visible; }
+.pz-rows.is-full > li { max-height: none; }
+.pz-choice > li { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 6px 0; border-bottom: 1px solid var(--dash-border); }
+.pz-choice > li > svg { color: var(--dash-muted); }
+.pz-choice > li > div { flex: 1; }
+.pz-choice b { display: block; font-weight: 600; }
+.pz-choice small { display: block; color: var(--dash-muted); font-size: 13px; line-height: 1.3; }
+.pz-pages > li { display: flex; align-items: center; padding: 3px 0; }
+.puzzle .pz-pages input { flex: 1; height: 44px; margin-inline-end: 4px; padding: 0 12px; border: 1px solid var(--dash-border); border-radius: 12px; background: var(--dash-subtle); font-size: 16px; }
+
+.pz-sheet.is-question { inset: 0; width: min(440px, 100% - 32px); height: fit-content; max-height: calc(100% - 32px); margin: auto; border-radius: 18px; }
+.is-question .pz-sheet-body { align-items: stretch; }
+.puzzle .is-question .pz-button { white-space: normal; }
+
+@media (max-width: 767px) {
+    .pz-sheet:not(.is-question) { inset: auto 0 0; width: 100%; height: auto; max-height: 86%; border-radius: 18px 18px 0 0; }
+    .pz-tools > strong,
+    .pz-sizes { flex-basis: 100%; }
+    .pz-sizes { order: 1; }
+    .puzzle .pz-tools .pz-button { flex-grow: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    /* The page too: css/base.css makes a tiny transition of every change, and a height that comes late moves the cards once more. */
+    .puzzle,
+    .puzzle * { animation: none !important; transition: none !important; }
+}

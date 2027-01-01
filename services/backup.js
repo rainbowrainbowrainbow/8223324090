@@ -11,6 +11,7 @@ const https = require('node:https');
 const { pool } = require('../db');
 const packageJson = require('../package.json');
 const { TELEGRAM_BOT_TOKEN, getConfiguredChatId, getConfiguredThreadId } = require('./telegram');
+const { isTelegramWorkOn } = require('./telegramWork');
 const { getKyivDateStr } = require('./booking');
 const { createLogger } = require('../utils/logger');
 const {
@@ -317,6 +318,7 @@ function sendTelegramDocument({ bodyBuffer, boundary }) {
 }
 
 async function sendBackupToTelegram({ passphrase = process.env.BACKUP_ENCRYPTION_KEY } = {}) {
+    if (!isTelegramWorkOn()) return { success: false, reason: 'telegram_off' };
     try {
         if (!isValidRecoveryPassphrase(passphrase)) {
             log.warn('Encrypted backup delivery is disabled because no backup encryption key is configured');

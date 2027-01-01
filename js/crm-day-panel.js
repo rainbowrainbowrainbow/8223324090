@@ -503,7 +503,7 @@
             return;
         }
         if (result.denied) {
-            body.innerHTML = DW.data.stateMarkup(type, 'denied', opts);
+            body.innerHTML = DW.data.stateMarkup(type, result.state || 'denied', opts);
         } else if (result.error) {
             body.innerHTML = DW.data.stateMarkup(type, 'error', opts);
         } else if (result.skipped) {

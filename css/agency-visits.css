@@ -1,0 +1,371 @@
+/* Mobile party agency (js/agency-visits.js): the address in the booking form, the road on the timeline, the route
+   of a host in «Мій день», travel zones in the settings. A venue has none of these elements. */
+
+/* This heading speaks about the room. */
+.agency-visit-section > .booking-room-first-heading {
+    display: none;
+}
+
+.agency-visit {
+    min-width: 0;
+    margin: 0 0 16px;
+    padding: 12px 14px 14px;
+    border: 1px solid var(--gray-200, #e2e8f0);
+    border-radius: 12px;
+}
+
+.agency-visit legend {
+    padding: 0 6px;
+    font-weight: 700;
+}
+
+.agency-visit .form-section {
+    min-width: 0;
+    margin-bottom: 10px;
+}
+
+.agency-visit input,
+.agency-visit select {
+    width: 100%;
+    min-height: 44px;
+    box-sizing: border-box;
+}
+
+.agency-visit-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+    align-items: end;
+}
+
+.agency-visit-row--numbers {
+    grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+}
+
+.agency-visit-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin-bottom: 10px;
+}
+
+.agency-visit-plan {
+    margin: 4px 0 0;
+    font-weight: 600;
+}
+
+.agency-visit-status,
+.agency-warn {
+    color: #b42318;
+    font-weight: 600;
+}
+
+/* Timeline: a strip under the bookings, road and then the stay at the address. */
+body.agency-mode {
+    --agency-lane: 28px;
+}
+
+body.agency-mode #mainApp .timeline-line > .line-grid[data-line-id] {
+    min-height: calc(64px + var(--agency-lane)) !important;
+}
+
+body.agency-mode.timeline-board-day #mainApp .timeline-line > .line-grid[data-line-id] {
+    min-height: calc(max(92px, var(--afisha-row-height, 0px)) + var(--agency-lane)) !important;
+}
+
+body.agency-mode #mainApp #timelineLines .line-grid > .booking-block {
+    bottom: calc(4px + var(--agency-lane)) !important;
+}
+
+/* A longer day than in a venue: the last hour has no room for its own label. */
+body.agency-mode.timeline-board-day #mainApp .time-mark.end-mark {
+    visibility: hidden;
+}
+
+.agency-trip {
+    position: absolute;
+    bottom: 3px;
+    z-index: 3;
+    box-sizing: border-box;
+    height: 24px;
+    min-height: 0;
+    padding: 0 6px;
+    overflow: clip;
+    border: 0;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 24px;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agency-trip--road {
+    padding: 0 2px;
+    font-size: 11px;
+    text-align: center;
+    text-overflow: clip;
+    border-radius: 6px 0 0 6px;
+    background: repeating-linear-gradient(135deg, #e2e8f0 0 6px, #f1f5f9 6px 12px);
+    color: #334155;
+    pointer-events: none;
+}
+
+.agency-trip--road.is-late {
+    background: #fee4e2;
+    color: #b42318;
+}
+
+.agency-trip--stop {
+    border-radius: 0 6px 6px 0;
+    background: #d1fae5;
+    color: #065f46;
+    cursor: pointer;
+}
+
+/* The address stays in sight while the day scrolls sideways. */
+.agency-trip--stop > span {
+    position: sticky;
+    left: calc(var(--timeline-line-header-w, 110px) + 6px);
+}
+
+/* The strip is thin, the finger is not. */
+.agency-trip--stop::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0 -4px;
+}
+
+.agency-trip--stop.is-unknown {
+    border-radius: 6px;
+    background: #fef0c7;
+    color: #7a2e0e;
+}
+
+.agency-trip--stop:focus-visible,
+.agency-route-card button:focus-visible,
+.agency-button:focus-visible,
+.agency-map:focus-visible {
+    outline: 2px solid #0b7a5f;
+    outline-offset: 2px;
+}
+
+.agency-stop-dialog {
+    width: min(420px, calc(100vw - 32px));
+    max-height: 85dvh;
+    margin: auto;
+    padding: 20px;
+    overflow: auto;
+    border: 1px solid var(--gray-300, #cbd5e1);
+    border-radius: 16px;
+    background: var(--white, #fff);
+    color: var(--gray-800, #1e293b);
+}
+
+.agency-stop-dialog h3 {
+    margin: 0 0 8px;
+}
+
+.agency-stop-dialog form {
+    margin-top: 16px;
+}
+
+/* One stop, in the window of a manager and in the route of a host. */
+.agency-stop-dialog p,
+.agency-route-card p {
+    margin: 0 0 8px;
+    overflow-wrap: anywhere;
+}
+
+.agency-address {
+    font-size: 17px;
+}
+
+.agency-programs {
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+}
+
+.agency-tag {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #fef0c7;
+    color: #7a2e0e;
+    font-size: 12px;
+}
+
+.agency-map {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 10px;
+    background: #0b7a5f;
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+/* «Мій день» */
+.agency-route-card {
+    margin-bottom: 16px;
+    padding: 16px;
+    border: 1px solid var(--gray-200, #e2e8f0);
+    border-radius: 16px;
+    background: var(--white, #fff);
+    color: var(--gray-800, #1e293b);
+    font-size: 15px;
+    line-height: 1.45;
+}
+
+.agency-route-card header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.agency-route-card h2 {
+    margin: 0;
+    font-size: 20px;
+}
+
+.agency-route-days {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.agency-route-days button {
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--gray-300, #cbd5e1);
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.agency-route {
+    display: grid;
+    gap: 10px;
+    max-width: 640px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.agency-route article {
+    padding: 14px;
+    border: 1px solid var(--gray-200, #e2e8f0);
+    border-radius: 12px;
+}
+
+.agency-gap {
+    padding-left: 12px;
+    border-left: 3px solid var(--gray-300, #cbd5e1);
+    color: var(--gray-600, #475569);
+}
+
+/* Settings */
+.agency-zones {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.agency-zone {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: end;
+    margin-bottom: 10px;
+}
+
+.agency-zone label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    font-size: 13px;
+}
+
+.agency-zone input {
+    width: 100%;
+    min-height: 44px;
+    box-sizing: border-box;
+}
+
+.agency-zone input {
+    padding: 0 10px;
+    border: 1px solid var(--gray-300, #cbd5e1);
+    border-radius: 10px;
+    background: var(--white, #fff);
+    color: var(--gray-800, #1e293b);
+    font-size: 16px;
+}
+
+.agency-button {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--gray-300, #cbd5e1);
+    border-radius: 10px;
+    background: var(--gray-100, #f1f5f9);
+    color: var(--gray-800, #1e293b);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+html[data-theme="dark"] .agency-trip--road,
+body.dark-mode .agency-trip--road {
+    background: repeating-linear-gradient(135deg, #26324a 0 6px, #1a2438 6px 12px);
+    color: #cbd5e1;
+}
+
+html[data-theme="dark"] .agency-trip--stop,
+body.dark-mode .agency-trip--stop {
+    background: #064e3b;
+    color: #d1fae5;
+}
+
+html[data-theme="dark"] .agency-trip--road.is-late,
+body.dark-mode .agency-trip--road.is-late,
+html[data-theme="dark"] .agency-trip--stop.is-unknown,
+body.dark-mode .agency-trip--stop.is-unknown,
+html[data-theme="dark"] .agency-tag,
+body.dark-mode .agency-tag {
+    background: #5c2a12;
+    color: #fedf89;
+}
+
+html[data-theme="dark"] .agency-warn,
+body.dark-mode .agency-warn,
+html[data-theme="dark"] .agency-visit-status,
+body.dark-mode .agency-visit-status {
+    color: #fda29b;
+}
+
+@media (max-width: 480px) {
+    .agency-visit-row:not(.agency-visit-row--numbers) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .agency-zone {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--gray-200, #e2e8f0);
+    }
+
+    .agency-zone label:first-child,
+    .agency-zone button {
+        grid-column: 1 / -1;
+    }
+}

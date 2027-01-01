@@ -114,6 +114,8 @@
 
     function isTakeawayRoom(value) {
         const room = String(value || '').trim().toLowerCase();
+        // «У клієнта» of an agency is many places, so it is never busy either.
+        if (globalThis.CrmOperatingProfile?.kind === 'agency' && ['room-offsite', 'у клієнта'].includes(room)) return true;
         return ['room-takeaway', 'takeaway', 'на виніс', 'на вынос'].includes(room);
     }
 

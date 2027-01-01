@@ -1082,6 +1082,10 @@ function renderBookingRoomCatalogOptions(resources = [], options = {}) {
 
 let educationCabinetRequestVersion = 0;
 async function loadBookingRoomResourcesForSelect(options = {}) {
+    if (globalThis.AgencyVisits?.active()) {
+        AgencyVisits.keepPlace();
+        return [];
+    }
     if (isEducationTimelineBookingMode()) {
         const business = window.TimelineBusinessContext?.current?.()?.apiValue;
         const version = ++educationCabinetRequestVersion;
@@ -1150,6 +1154,8 @@ if (typeof window !== 'undefined') {
 
 function isOperationalBookingRoomValue(value) {
     const room = String(value || '').trim();
+    // Events of an agency are in different places, so «У клієнта» is never a shared room.
+    if (globalThis.AgencyVisits?.active()) return false;
     return Boolean(room && !BOOKING_ROOM_NON_OPERATIONAL_VALUES.has(room));
 }
 
@@ -1584,6 +1590,10 @@ function roomDayBookingInlineSummary(roomBookings = []) {
 function renderBookingRoomOptionsForDay(roomDayBookingsInput = new Map(), options = {}) {
     const select = document.getElementById('roomSelect');
     if (!select) return;
+    if (globalThis.AgencyVisits?.active()) {
+        AgencyVisits.keepPlace(select);
+        return;
+    }
     snapshotBookingRoomOptions();
     const groups = BookingRoomAvailabilityState.baseGroups || [];
     const roomDayBookings = normalizeRoomDayBookingsIndex(roomDayBookingsInput);
@@ -2790,6 +2800,9 @@ function getSmartBookingValidationState() {
     if (!hasRoom && !roomOptional) {
         addBookingValidationIssue(state, 'room', presentation.mode === 'education' ? 'Оберіть кабінет.' : 'Оберіть кімнату.', ['roomSelect']);
     }
+    if (globalThis.AgencyVisits?.missingAddress({ joined: Boolean(getSelectedBookingBanquetGroupId()) })) {
+        addBookingValidationIssue(state, 'visit_address', 'Вкажіть адресу свята або оберіть статус «Попереднє».', ['visitAddress']);
+    }
     const asksRoomParty = roomPartiesInQuestion().length > 0;
     if (asksRoomParty) {
         addBookingValidationIssue(state, 'room_party', hasClient
@@ -2979,6 +2992,7 @@ function bookingValidationFieldTarget(fieldId) {
 function applyBookingValidationInvalidFields(validation) {
     const fieldIds = [
         'roomSelect',
+        'visitAddress',
         'customerSearch',
         'customerName',
         'customerPhone',
@@ -8737,6 +8751,7 @@ async function openBookingPanel(time, lineId, options = {}) {
 
     // Скинути форму
     document.getElementById('roomSelect').value = '';
+    globalThis.AgencyVisits?.open();
     if (isRoomFirstTimelineView()) {
         await loadBookingRoomResourcesForSelect({ selectedRoom: options.emptyRoom ? '' : line.name });
         if (stale()) return false;
@@ -9550,7 +9565,7 @@ async function handleBookingRoomSelectionContextChange() {
     answerBookingTimeBanquetQuestion();
     const roomName = String(document.getElementById('roomSelect')?.value || '').trim();
     clearPreviousRoomCustomer(roomName);
-    if (!roomName || ['rental', 'reserve'].includes(BookingDrawerState.roomMode)) {
+    if (!roomName || globalThis.AgencyVisits?.active() || ['rental', 'reserve'].includes(BookingDrawerState.roomMode)) {
         clearAutoFilledBanquetFromRoomSelection();
         return;
     }
@@ -15747,6 +15762,8 @@ async function handleBookingSubmit(e) {
     try {
         if (leadSession !== AppState.leadConversionContext) return;
         let booking = buildBookingObject(formData, formData.program);
+        const visit = globalThis.AgencyVisits?.value();
+        if (visit) booking.visit = visit;
         const partyAnswer = globalThis.BookingPartyChild?.answer(booking.customerId);
         if (leadSession?.leadId && Number(booking.customerId || 0) !== Number(leadSession.customerId || 0)) {
             const keep = await chooseLeadBookingAction('Залишити прив’язку ліда до вибраного клієнта?', [['yes', 'Залишити прив’язку']]);
@@ -15820,7 +15837,7 @@ async function handleBookingSubmit(e) {
             const updateResult = editPath.kind === 'banquet_booking_set'
                 ? await apiUpdateBanquetBookingSet(
                     editPath.groupId,
-                    buildBanquetBookingSetPayload(booking, formData, banquetEditContext)
+                    { ...buildBanquetBookingSetPayload(booking, formData, banquetEditContext), ...(booking.visit && { visit: booking.visit }) }
                 )
                 : await apiUpdateBooking(booking.id, booking);
             if (!updateResult || updateResult.success === false) {
@@ -19761,6 +19778,7 @@ async function editBooking(bookingId, options = {}) {
     }
     if (BookingDrawerState.storedPinataEditPrice) renderSelectedProgramSummary();
     fillBanquetEditFields(banquetEditContext);
+    await globalThis.AgencyVisits?.load(booking.id);
     renderBookingPackageSummary();
     syncBookingCommentFieldPresentation(getBookingFormData());
     showBookingEditStart(booking, banquetEditContext);
@@ -19888,6 +19906,7 @@ async function duplicateBooking(bookingId) {
     }
 
     await hydrateBookingCustomerSelection(booking, { renderSummary: false });
+    await globalThis.AgencyVisits?.load(booking.id, { copy: true });
     hydrateBookingPackageWorkspace(booking);
 
     const statusRadio = document.querySelector(`input[name="bookingStatus"][value="${booking.status || 'confirmed'}"]`);

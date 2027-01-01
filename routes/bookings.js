@@ -6329,10 +6329,10 @@ router.post('/:id/confirm', requireAction('edit_booking'), async (req, res) => {
             label: 'Booking confirmation finance synchronization'
         });
         await announceFirstConfirmation(client, current, confirmedRow);
+        await settleVisits(client, { bookingIds: confirmedRows.map(row => row.id), user: actor, businessContext });
         if (!confirmedRow.linked_to) {
             await syncBookingLeadStagesAfterChange(client, confirmedRow.id, businessContext, actor, 'booking_confirm');
         }
-        await settleVisits(client, { bookingIds: confirmedRows.map(row => row.id), user: actor, businessContext });
 
         await client.query('COMMIT');
     } catch (err) {
@@ -7141,11 +7141,11 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             await syncRoomReminder(client, { ...b, id, status: newStatus }, oldBooking, req.user);
         }
         await announceFirstConfirmation(client, oldBooking, updateResult.rows[0]);
+        if (newStatus !== 'cancelled') await settleVisits(client, { bookingIds: [id], visit: req.bookingVisit, user: req.user, businessContext });
         if (!b.linkedTo && (oldBooking.status !== newStatus || String(oldBooking.date || '') !== String(b.date || ''))) {
             await syncBookingLeadStagesAfterChange(client, id, businessContext, req.user, 'booking_update');
         }
 
-        if (newStatus !== 'cancelled') await settleVisits(client, { bookingIds: [id], visit: req.bookingVisit, user: req.user, businessContext });
         await commitBookingTransaction(client, 'booking update');
         await reconcileBookingBanquetGroupsSafely([id], businessContext, req.user);
 

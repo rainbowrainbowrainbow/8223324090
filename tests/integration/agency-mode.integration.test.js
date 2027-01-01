@@ -35,7 +35,7 @@ test('a mobile party agency', { skip: !enabled && 'Run through scripts/run-isola
         assert.ok(result.status < 300, result.text);
         return result.data.booking;
     };
-    const clear = () => db.query('DELETE FROM bookings');
+    const clear = async () => { await db.query('DELETE FROM banquet_groups'); await db.query('DELETE FROM bookings'); };
 
     await t.test('two parties at once in different places, without a room, also with the same show', async () => {
         const first = await created({ programId: 'show-1', visit: visit({ address: SECRET, travelFee: 400 }) });
@@ -111,6 +111,47 @@ test('a mobile party agency', { skip: !enabled && 'Run through scripts/run-isola
         assert.equal((await api(manager, 'PUT', `/api/bookings/${booking.id}`, { ...(data.booking || data), notes: 'Змінено' })).status, 200);
         const { visit: kept } = (await api(manager, 'GET', `/api/visits/booking/${booking.id}`)).data;
         assert.deepEqual([kept.address, kept.roadMinutes, kept.travelFee], ['вул. Зонна, 1', 20, 200]);
+    });
+
+    await t.test('the parts of one party share its address, also after one of them leaves', async () => {
+        await clear();
+        const address = async id => (await api(manager, 'GET', `/api/visits/booking/${id}`)).data.visit?.address;
+        const { rows: [customer] } = await db.query("INSERT INTO customers (name, business_context) VALUES ('Кіра Тестова', 'event_genix') RETURNING id");
+        const customerId = customer.id;
+        const first = await created({ customerId, time: '12:00' });
+        const part = await api(manager, 'POST', '/api/banquets/from-source/activity-booking', {
+            sourceBookingId: first.id, linkedBookings: [], banquetContext: { mode: 'new', guestArrivalTime: '12:00' },
+            booking: body({ customerId, time: '13:30', lineId: lev.lineId, visit: undefined })
+        });
+        assert.ok(part.status < 300, part.text);
+        const { rows: members } = await db.query('SELECT group_id, booking_id FROM banquet_group_bookings');
+        assert.equal(members.length, 2);
+        const second = members.find(row => row.booking_id !== first.id).booking_id;
+        assert.equal(await address(second), 'вул. Тестова, 1');
+        const { rows: [group] } = await db.query('SELECT id, primary_booking_id AS main, updated_at FROM banquet_groups');
+        const moved = await api(manager, 'PUT', `/api/banquets/${group.id}/booking-set`, {
+            primaryBookingId: group.main, primaryPatch: { notes: 'Переїхали' }, activities: [], removedActivityIds: [],
+            shownParts: { programme: false, kitchen: false }, expectedGroupUpdatedAt: group.updated_at, visit: visit({ address: 'вул. Нова, 9' })
+        });
+        assert.equal(moved.status, 200, moved.text);
+        assert.deepEqual([await address(first.id), await address(second)], ['вул. Нова, 9', 'вул. Нова, 9']);
+        // Lev is busy with the part that has no address row of its own: the road is still counted.
+        assert.equal((await create({ time: '15:00', lineId: lev.lineId, visit: visit({ address: 'вул. Далека, 5' }) })).data.code, 'VISIT_ROAD_CONFLICT');
+        const left = await api(manager, 'DELETE', `/api/banquets/${group.id}/bookings/${second}`);
+        assert.ok(left.status < 300, left.text);
+        assert.deepEqual([await address(first.id), await address(second)], ['вул. Нова, 9', 'вул. Нова, 9']);
+    });
+
+    await t.test('the second host goes too', async () => {
+        await clear();
+        const full = await api(manager, 'POST', '/api/bookings/full', {
+            main: body({}), visit: visit(),
+            linked: [{ ...body({ lineId: lev.lineId, price: 0 }), visit: undefined }]
+        });
+        assert.ok(full.status < 300, full.text);
+        const route = await api(lev, 'GET', `/api/visits/mine?date=${DAY}`);
+        assert.equal(route.data.stops[0]?.visit.address, 'вул. Тестова, 1');
+        assert.equal((await create({ time: '14:00', lineId: lev.lineId, visit: visit({ address: 'вул. Інша, 2' }) })).data.code, 'VISIT_ROAD_CONFLICT');
     });
 
     await t.test('who sees an address', async () => {

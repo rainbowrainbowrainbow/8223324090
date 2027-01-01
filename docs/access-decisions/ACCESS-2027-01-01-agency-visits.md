@@ -4,8 +4,8 @@
   number and must not travel with every list of bookings
 - Area: виїзна агенція · Severity: High
 - Red: no. Rights in code, no new right, no account is changed, no right to payments or payroll is touched
-- Decided: 2027-01-01. The owner chose the views (timeline for a manager, route for a host); who sees an address is from the specification,
-  without a separate answer of the owner, easy to change
+- Decided: 2027-01-01, by the coordinator, from the specification and without a separate answer of the owner. Easy to change. The owner
+  chose the timeline view
 - Source: `claude/agency-mode`, docs/specs/agency-mode.md
 
 ## Decision

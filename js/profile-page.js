@@ -6173,6 +6173,7 @@ function renderMyDayCommandCenterTab() {
     return `
         <div class="cabinet-shell cabinet-command-center park-my-day" id="myDayDayPanel">
             <div data-park-my-day-reminders>${renderMyDayHrReminders()}</div>
+            ${window.AgencyVisits?.routeHtml() || ''}
             <header class="park-task-list-header">
                 <h2>Список задач</h2>
                 <button type="button" data-my-day-create-open aria-controls="parkTaskComposer" aria-expanded="false">+ Нова задача</button>

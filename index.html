@@ -44,6 +44,7 @@
         <script src="js/booking-activity-schedule.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/booking-form-parts.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/booking-price-controls.js?v=__APP_VERSION__" data-crm></script>
+        <script src="js/agency-visits.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/booking.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/booking-party-child.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/booking-chat-notes.js?v=__APP_VERSION__" data-crm></script>
@@ -129,6 +130,7 @@
     <link rel="stylesheet" href="css/pages-shell.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/category-look.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/timeline-board.css?v=__APP_VERSION__">
+    <link rel="stylesheet" href="css/agency-visits.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/booking-chat-notes.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/chat-share.css?v=__APP_VERSION__">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1753,6 +1755,12 @@
                     <p class="digest-hint">Ці розділи потрібні закладам, тому сховані для всіх. Позначте ті, які хочете повернути.</p>
                     <fieldset class="settings-added-children" id="settingsAgencySections" aria-label="Розділи меню" aria-describedby="settingsAgencySectionsStatus"></fieldset>
                     <p class="digest-hint" id="settingsAgencySectionsStatus" role="status" aria-live="polite"></p>
+                </section>
+                <section class="settings-section" id="settingsAgencyZonesSection" hidden>
+                    <h4>🗺️ Зони дороги</h4>
+                    <p class="digest-hint">Дорога в один бік і плата за виїзд. Коли в бронюванні вибирають зону, ці числа підставляються самі. Плату видно для довідки, у суму бронювання вона не входить.</p>
+                    <fieldset class="agency-zones" id="settingsAgencyZones" aria-label="Зони дороги" aria-describedby="settingsAgencyZonesStatus"></fieldset>
+                    <p class="digest-hint" id="settingsAgencyZonesStatus" role="status" aria-live="polite"></p>
                 </section>
                 <section class="settings-section" id="settingsCompanyCardSection" hidden>
                     <h4>🏢 Компанія</h4>

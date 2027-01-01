@@ -2010,6 +2010,14 @@ async function showSettings() {
         if (!agencySectionsSection.hidden) await loadAgencySectionsIntoModal();
     }
 
+    const agencyZonesSection = document.getElementById('settingsAgencyZonesSection');
+    if (agencyZonesSection) {
+        agencyZonesSection.hidden = !canManageSettings || !canAccess('view_revenue') || !window.AgencyVisits?.active();
+        if (!agencyZonesSection.hidden) {
+            await AgencyVisits.mountZones(document.getElementById('settingsAgencyZones'), document.getElementById('settingsAgencyZonesStatus'));
+        }
+    }
+
     const companyCardSection = document.getElementById('settingsCompanyCardSection');
     if (companyCardSection) {
         companyCardSection.hidden = !canManageSettings;

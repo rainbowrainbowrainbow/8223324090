@@ -100,3 +100,44 @@ test('the menu hides the sections of a venue until they are brought back', () =>
     assert.equal(hides('/afisha', { kind: 'agency', sections: ['afisha'] }), false);
     assert.equal(hides('/customers', { kind: 'agency', sections: [] }), false);
 });
+
+const trip = (time, duration, address, values = {}) => ({
+    time, duration, title: 'Свято', visit: address === null ? null : { address, roadMinutes: 40, setupMinutes: 30, packMinutes: 20, ...values }
+});
+
+test('the road between two parties of one host', () => {
+    const { dayStops, roadClashes } = require('../services/visitRoad');
+    const missing = (...entries) => roadClashes(entries).map(clash => clash.missing);
+    assert.deepEqual(missing(trip('12:00', 60, 'А'), trip('14:30', 60, 'Б')), [], '20 to pack, 40 on the road, 30 to set up fit exactly');
+    assert.deepEqual(missing(trip('14:25', 60, 'Б'), trip('12:00', 60, 'А')), [5], 'in any order');
+    assert.deepEqual(missing(trip('12:00', 60, 'А'), trip('14:30', 60, 'Б', { roadMinutes: 90 })), [50], 'the longer road counts');
+    assert.deepEqual(missing(trip('12:00', 60, 'вул. Тиха, 3'), trip('13:00', 60, 'Вул Тиха 3 ')), [], 'the same address needs no road');
+    assert.deepEqual(missing(trip('12:00', 60, 'А'), trip('13:00', 60, null)), [], 'an unknown address is not checked');
+    const [stop] = dayStops([trip('12:00', 60, 'А'), trip('13:30', 30, 'А', { packMinutes: 50 })]);
+    assert.deepEqual([stop.leaveAt, stop.arriveAt, stop.readyAt, stop.entries.length], [650, 690, 890, 2]);
+});
+
+test('the route of a host: what is shown, and nothing from a person becomes markup', () => {
+    const { routeBodyHtml } = require('../js/agency-visits');
+    const stop = {
+        start: 720, end: 780, arriveAt: 690, leaveAt: 650, readyAt: 800, road: 40, missing: 0,
+        visit: { placeKind: 'home', address: '<img src=x onerror=1>', accessNote: 'Код "15"', contactName: 'Оля', contactPhone: '+38 (000) 1' },
+        programs: [{ time: '12:00', duration: 60, title: '<b>Шоу</b>', kidsCount: 12, status: 'preliminary' }]
+    };
+    const html = routeBodyHtml({ stops: [stop, { ...stop, leaveAt: 900, missing: 7 }] });
+    assert.ok(!html.includes('<img') && !html.includes('<b>Шоу'));
+    assert.match(html, /Виїхати о <b>10:50<\/b>, дорога 40 хв/);
+    assert.match(html, /Вільно до 15:00/);
+    assert.match(html, /Бракує 7 хв/);
+    assert.match(html, /href="tel:\+380001"/);
+    assert.match(routeBodyHtml({ stops: [] }), /Виїздів немає/);
+    assert.match(routeBodyHtml({ stops: [], closed: true }), /закриті/);
+});
+
+test('the client code of an agency does nothing in a venue', () => {
+    const visits = require('../js/agency-visits');
+    assert.equal(visits.active(), false);
+    assert.equal(visits.value(), null);
+    assert.equal(visits.routeHtml(), '');
+    assert.equal(visits.missingAddress({ joined: false }), false);
+});

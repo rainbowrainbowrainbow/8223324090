@@ -253,6 +253,13 @@ const CSS_SURFACE = [
         reason: 'Answers of the team after an event, linked directly by booking-summary.html and customers.html.'
     },
     {
+        file: 'css/agency-visits.css',
+        owner: 'agency',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'Address, road and route of a mobile party agency, linked directly by index.html and profile.html.'
+    },
+    {
         file: 'css/booking-chat-notes.css',
         owner: 'chat',
         category: 'feature-shared',

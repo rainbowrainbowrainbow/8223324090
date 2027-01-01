@@ -18,8 +18,10 @@ A company that buys the CRM may have no venue: its teams drive to the customer's
 ## What we do not do
 
 - No change to the protected booking contract (docs/TIMELINE_PROTECTED_SURFACE.md). The road is calculated next to `checkServerConflicts`, never inside.
-- The fee is shown with «не входить у суму» and is never added to a total, debt or receipt. That needs the owner's approval (AGENCY-TRAVEL-FEE-1).
-- Sections closed in a copy (recurring bookings, templates, leave requests and others) stay closed until the owner decides.
+- The fee is shown with «не входить у суму» and is not added to a total, debt or receipt. The owner wants it as a separate line in the total (2027-01-01); the code waits for the approval of AGENCY-TRAVEL-FEE-1.
+- Opening the sections that are closed in a copy (all but payroll, decided on 2027-01-01) is separate work, not a part of this mode.
+- The mode is never assumed: a prepared copy is a venue unless `--profile=agency` is given. Parks are buyers too.
+- Not checked for roads: recurring bookings, education series and a manual change of an absent host.
 - No paid maps, tracking, cars, route optimisation, pay for the road, or a mix of own rooms and visits.
 - Later steps: equipment list for the car; «Виїхали», «Ми на місці», «Завершено» buttons.
 

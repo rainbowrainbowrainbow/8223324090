@@ -203,6 +203,31 @@ async function run() {
                 for (const sum of ['Доплата 301 грн', 'Винос торта 303 грн', 'Свічки 304 грн', `Домовились про 305 грн ${NOTE}`]) assert.ok(all.includes(sum), `${sum}: ${all}`);
             }
         },
+        async 'an undo is offered only while it brings every sum back'(page) {
+            // Only a manager changes the serving times, so these dishes have none.
+            const menuPositions = KITCHEN.menuPositions.map(({ servingTime, ...dish }) => dish);
+            const booking = await make.kitchenAlone({ menuPositions, menuWorkflow: undefined, extraData: {
+                bookingPackage: packageOf({ ...KITCHEN, menuPositions }), bookingWorkspace: workspace('kitchen_only') } });
+            const before = await sums(booking.id);
+            const undo = page.locator('#undoBtn');
+            await openForm(page, booking);
+            await type(page, '#bookingNotes', NOTE);
+            await save(page);
+            await undo.waitFor();
+            await page.press(undo);
+            await undo.waitFor({ state: 'hidden' });
+            assert.deepEqual(await sums(booking.id), before);
+            assert.doesNotMatch(await noteOf(booking.id), new RegExp(NOTE));
+            await openForm(page, booking);
+            await type(page, '#bookingNotes', NOTE);
+            await save(page);
+            await undo.waitFor();
+            await openForm(page, booking);
+            await page.press(page.locator('#bookingMenuPositionsList [data-menu-remove="1"]'));
+            await save(page);
+            assert.deepEqual((await sums(booking.id)).dishes, before.dishes.slice(0, 1));
+            await undo.waitFor({ state: 'hidden' });
+        },
         async 'a rented room is saved without its price'(page, role) {
             const booking = await make.rental();
             const before = await sums(booking.id);
@@ -256,6 +281,19 @@ async function run() {
     };
     const managerSteps = {
         'a manager copies a party whose menu is closed': copyOfClosedMenu,
+        async 'the card still knows the deposit after reception saved the kitchen'(page, role, size) {
+            const booking = await make.kitchen({ deposit: { expectedAmount: 2000, managerStatus: 'Очікуємо оплату' } });
+            const desk = await open(reception, size);
+            await openForm(desk, booking);
+            await type(desk, '#bookingNotes', NOTE);
+            await save(desk);
+            await desk.context().close();
+            await openCard(page, booking);
+            const shown = await card(page).innerText();
+            assert.match(shown, new RegExp(NOTE));
+            assert.doesNotMatch(shown, /Завдаток не вказано/);
+            await page.shot('manager-deposit-card', card(page).locator('.booking-detail-package-total').first());
+        },
         async 'a manager still changes the price of a rented room'(page) {
             const booking = await make.rental();
             await openForm(page, booking);
@@ -279,7 +317,7 @@ async function run() {
         for (const [name, step] of Object.entries(list).filter(([name]) => name.includes(ONLY))) {
             const page = await open(actor, size);
             try {
-                await step(page, role);
+                await step(page, role, size);
                 assert.deepEqual(page.unexpectedErrors(), []);
                 console.log(`ok - ${size.name}, ${role}: ${name}`);
             } catch (error) {

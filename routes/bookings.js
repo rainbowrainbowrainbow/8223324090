@@ -60,7 +60,7 @@ const {
 } = require('../services/banquetSummaryPdf');
 const { loadBanquetTermsDefaults, snapshotBanquetTermsForBooking } = require('../services/banquetTerms');
 const { graduationCardInput, graduationExtra, moveGraduationExtra } = require('../services/graduationBookingCard');
-const { upsertManagerBookingDeposit, syncDepositEventDate } = require('../services/banquetDeposits');
+const { depositOfSavedBooking, upsertManagerBookingDeposit, syncDepositEventDate } = require('../services/banquetDeposits');
 const { depositMoneyState } = require('../services/depositMoneyState');
 const { toPostgresDateOnly } = require('../services/postgresDateOnly');
 const {
@@ -6878,6 +6878,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         const pricePackage = () => applyBookingPackageEntryCharge(client, b, {
             businessContext,
             previousBooking: oldBooking,
+            savedDeposit: sent => depositOfSavedBooking(client, id, businessContext, { user: req.user, sent }),
             preserveNoTicketPackage: ticketResolution.preserveNoTicketPackage === true,
             menuWorkflowActor: req.user
         });

@@ -6,7 +6,7 @@ const BANQUET_ENTRY_PRICE_RULE_CODES = Object.freeze({
     weekday: 'banquet_entry_weekday_child',
     weekend: 'banquet_entry_weekend_child'
 });
-const { buildBanquetPreorderStatus, loadBanquetPreorderRuleContract } = require('./banquetPreorderRules');
+const { buildBanquetPreorderStatus, isBanquetPreorderApplicable, loadBanquetPreorderRuleContract } = require('./banquetPreorderRules');
 const { hasBanquetMenuWorkflow, hasBanquetMenuWorkflowInput, menuMinimumPlace, normalizeBanquetMenuWorkflow } = require('./banquetMenuWorkflow');
 const { buildMenuMinimumAdjustment, calculateBanquetMenuFinancials } = require('./banquetMenuFinalization');
 const { assertMenuPortions, assertWholeMenuTotal } = require('./menuPortions');
@@ -740,7 +740,7 @@ function buildBookingPackage(booking = {}, options = {}) {
     const banquetPreorderStatus = buildBanquetPreorderStatus({
         booking,
         bookingPackage: result,
-        deposit: booking.banquetDeposit || booking.banquet_deposit || booking.deposit || null,
+        deposit: options.deposit || depositInRequest(booking),
         ruleContract: banquetPreorderRuleContract
     });
     if (banquetPreorderStatus.applies) {
@@ -849,10 +849,17 @@ function savedMenuPositions(row) {
     return row ? normalizeMenuPositions(extractIncomingPositions({ extraData: extraDataObjectOf(row) })) : [];
 }
 
-async function applyBookingPackageEntryCharge(queryable, booking = {}, options = {}) {
+const depositInRequest = booking => booking.banquetDeposit || booking.banquet_deposit || booking.deposit || null;
+
+/** `savedDeposit`: gives the deposit that counts for a booking that is there already. */
+async function applyBookingPackageEntryCharge(queryable, booking = {}, { savedDeposit, ...options } = {}) {
     if (!hasBookingPackageInput(booking)) return booking;
+    const menuPositions = normalizeMenuPositions(extractIncomingPositions(booking));
+    if (savedDeposit && isBanquetPreorderApplicable(booking, { menuPositions })) {
+        options.deposit = await savedDeposit(depositInRequest(booking));
+    }
     await assertMenuPortions(queryable, {
-        positions: normalizeMenuPositions(extractIncomingPositions(booking)),
+        positions: menuPositions,
         savedPositions: [options.previousBooking, options.sourceBooking, options.primaryBooking].flatMap(savedMenuPositions),
         businessContext: options.businessContext
     });

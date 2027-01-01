@@ -158,7 +158,21 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
             timeStart: booking.time, productId: booking.programId, duration: booking.duration, hosts: 1, kidsCount: 15, notes: shown, sumsFromBookingId: talked }));
         ok(await as(reception, 'PUT', `/api/recurring/${second.id}`, { notes: `${shown} Щотижня` }));
         assert.equal((await one('SELECT notes FROM recurring_templates WHERE id = $1', [second.id])).notes, 'Ведучому 308 грн Щотижня');
-        await db.query('DELETE FROM recurring_templates WHERE id = $1', [second.id]);
+        const filled = await one("SELECT * FROM products WHERE category = 'pinata' AND is_active ORDER BY id LIMIT 1");
+        const own = await post(programme(place, filled, place.hosts[2], '18:00', { pinataMode: 'client', pinataNumber: 1, clientPinataServicePrice: 800, price: 800, kidsCount: null,
+            clientPinataServiceNote: 'Своя піньята 311 грн', costume: 'Пірат 312 грн', groupName: 'Група 313 грн' }));
+        const { clientPinataServiceNote, costume, groupName } = await read(own);
+        assert.equal([clientPinataServiceNote, costume, groupName].every(text => /сума прихована/.test(text)), true);
+        const words = { clientPinataServiceNote, costume, groupName };
+        const { template: third } = ok(await as(reception, 'POST', '/api/recurring', { pattern: 'weekly', daysOfWeek: [1], startDate: booking.date, endDate: booking.date,
+            timeStart: booking.time, productId: filled.id, productName: filled.name, category: 'pinata', duration: filled.duration, hosts: 1, pinataMode: 'client', pinataNumber: 1,
+            clientPinataServicePrice: 0, ...words, sumsFromBookingId: own }));
+        for (const change of [null, words, { clientPinataServiceNote: `${clientPinataServiceNote}, блакитна` }]) {
+            if (change) ok(await as(reception, 'PUT', `/api/recurring/${third.id}`, change));
+            const row = await one('SELECT client_pinata_service_note AS note, costume, group_name AS name FROM recurring_templates WHERE id = $1', [third.id]);
+            assert.deepEqual(row, { note: `Своя піньята 311 грн${change && change !== words ? ', блакитна' : ''}`, costume: 'Пірат 312 грн', name: 'Група 313 грн' });
+        }
+        await db.query('DELETE FROM recurring_templates WHERE id = ANY($1)', [[second.id, third.id]]);
         const list = ok(await as(reception, 'GET', '/api/recurring'));
         assert.equal(list.length, 1);
         assert.doesNotMatch(JSON.stringify([list, template]), /"(price|finalPrice|clientPinataServicePrice)"/);
@@ -291,6 +305,39 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
         assert.equal(cake.price, before.price - 480 + 900);
     });
 
+    await t.test('the status of a menu counts the saved deposit when a request does not bring it', async () => {
+        const statusOf = async id => {
+            const { depositStatus, currentDepositAmount, depositWarnings } = (await one('SELECT extra_data FROM bookings WHERE id = $1', [id])).extra_data.bookingPackage.banquetPreorderStatus;
+            return [depositStatus, currentDepositAmount, depositWarnings.length];
+        };
+        for (const make of [() => kitchen({ deposit }), async () => (await party({ first: 'programme' }, { kitchenFields: { deposit } })).ids.kitchen]) {
+            const id = await make();
+            assert.deepEqual(await statusOf(id), ['sufficient', 2000, 0]);
+            const { group } = await banquetOf(id).catch(() => ({}));
+            const save = async (actor, fields = {}) => {
+                const { banquetDeposit: _shown, ...saved } = await (actor === manager ? detail(id) : read(id));
+                const booking = { ...saved, notes: 'Гості приїдуть раніше', ...fields };
+                if (!group?.id) return ok(await as(actor, 'PUT', `/api/bookings/${id}`, booking));
+                const primary = await detail(group.primaryBookingId);
+                return ok(await as(actor, 'PUT', `/api/banquets/${group.id}/booking-set`, { primaryBookingId: primary.id, expectedGroupUpdatedAt: (await banquetOf(id)).group.updatedAt,
+                    businessContext: CONTEXT, activities: [], removedActivityIds: [], shownParts: { programme: false, kitchen: true, comment: 'kitchen' },
+                    primaryPatch: { date: primary.date, room: primary.room, roomResourceId: primary.roomResourceId, status: primary.status, extraData: {}, deposit: fields.deposit },
+                    packageOwnerBookingId: id, packageOwnerPatch: booking }));
+            };
+            for (const [actor, fields] of [[reception, {}], [reception, { deposit: { ...deposit, expectedAmount: 0 } }], [manager, { deposit: undefined }]]) {
+                await save(actor, fields);
+                assert.deepEqual(await statusOf(id), ['sufficient', 2000, 0], JSON.stringify(fields));
+            }
+            await save(manager, { deposit: { ...deposit, expectedAmount: 500 } });
+            assert.deepEqual(await statusOf(id), ['below_recommended', 500, 1]);
+            await save(reception);
+            assert.deepEqual(await statusOf(id), ['below_recommended', 500, 1]);
+        }
+        const none = await kitchen();
+        ok(await noted(none, await read(none)));
+        assert.equal((await statusOf(none))[0], 'missing');
+    });
+
     await t.test('a typed deposit is refused when there is one already, a first deposit is saved', async () => {
         const first = await kitchen();
         ok(await as(reception, 'PUT', `/api/bookings/${first}`, { deposit: { expectedAmount: 700, managerStatus: 'Очікуємо оплату' } }));
@@ -361,6 +408,17 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
         assert.deepEqual((await textsOf(ids.kitchen)).slice(0, 4), KEPT.slice(0, 4));
         const moved = (await one('SELECT extra_data FROM bookings WHERE id = $1', [primary.id])).extra_data;
         assert.equal(moved.bookingWorkspace.comments.activity, 'Слайм 307 грн');
+    });
+
+    await t.test('a text never shows a part of a sum', async () => {
+        const id = await kitchen({ notes: 'Аванс ₴305' });
+        for (const notes of ['7[сума прихована]', 'Аванс 7 [сума прихована]', 'Аванс [сума прихована], о 15']) {
+            ok(await as(reception, 'PUT', `/api/bookings/${id}`, { notes }));
+            assert.doesNotMatch((await read(id)).notes, /305/);
+        }
+        const kept = await kitchen({ notes: 'Аванс ₴305' });
+        ok(await as(reception, 'PUT', `/api/bookings/${kept}`, { notes: 'О 15: аванс [сума прихована]' }));
+        assert.equal((await one('SELECT notes FROM bookings WHERE id = $1', [kept])).notes, 'О 15: аванс ₴305');
     });
 
     await t.test('a copy has the sums that the copy of a manager has', async () => {

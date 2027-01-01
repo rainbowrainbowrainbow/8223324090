@@ -15788,6 +15788,29 @@ async function handleLeadBookingConflict(result, ctx) {
     return false;
 }
 
+/**
+ * A person who may not see sums sends the old booking back without them, and the server no longer knows a sum that this
+ * edit took out: of a dish, of a programme, of a rented room or inside a text. Such an edit has no undo.
+ */
+function bookingUndoLosesHiddenSum(before, saved) {
+    if (!before || typeof hiddenSumLabel !== 'function' || !hiddenSumLabel(undefined)) return false;
+    const hiddenIn = (...texts) => texts.join(' ').split('[сума прихована]').length - 1;
+    const sumsOf = booking => {
+        const extra = booking?.extraData || {};
+        const pack = extra.bookingPackage || {};
+        const sums = { notes: hiddenIn(booking?.notes), names: hiddenIn(booking?.groupName, booking?.costume, booking?.clientPinataServiceNote) };
+        for (const [type, text] of Object.entries(extra.bookingWorkspace?.comments || {})) sums[`comment ${type}`] = hiddenIn(text);
+        if (booking?.programId) sums[`programme ${booking.programId} ${booking.pinataMode || 'none'}`] = 1;
+        if (extra.roomReservation) sums[`room ${extra.roomReservation.kind}`] = 1;
+        if (pack.menuWorkflow?.mode === 'actual') sums['actual menu'] = 1;
+        for (const dish of pack.menuPositions || []) sums[`dish ${dish.id} ${dish.productId || dish.title}`] = 1 + hiddenIn(dish.title, dish.note, dish.servingNote);
+        for (const event of pack.serviceEvents || []) sums[`event ${event.id}`] = hiddenIn(event.title, event.note);
+        return sums;
+    };
+    const left = sumsOf(saved);
+    return Object.entries(sumsOf(before)).some(([key, count]) => count > (left[key] || 0));
+}
+
 async function handleBookingSubmit(e) {
     const leadSession = AppState.leadConversionContext;
     e.preventDefault();
@@ -15990,7 +16013,8 @@ async function handleBookingSubmit(e) {
             }
 
             // v5.51: Save undo for edit (store old state)
-            if (oldBooking && editPath.kind !== 'banquet_booking_set') {
+            const undoLosesSum = bookingUndoLosesHiddenSum(oldBooking, updateResult?.booking);
+            if (oldBooking && editPath.kind !== 'banquet_booking_set' && !undoLosesSum) {
                 const saved = updateResult?.booking;
                 // The server keeps what a request leaves out. So an undo empties what this edit added: a package would
                 // go on counting the new price, and a paid extra host would stay.
@@ -16009,9 +16033,9 @@ async function handleBookingSubmit(e) {
                         ? { updatedAt: saved.updatedAt || null, updatedAtVersion: saved.updatedAtVersion || null }
                         : undefined
                 });
-            } else if (editPath.kind === 'banquet_booking_set') {
-                // A single-row replay cannot restore a group. Never replay an
-                // unrelated earlier change as if it were the banquet update.
+            } else if (editPath.kind === 'banquet_booking_set' || undoLosesSum) {
+                // A single-row replay cannot restore a group or a sum that this person never got. Never replay an
+                // unrelated earlier change as if it were this update.
                 AppState.undoStack = [];
                 AppState.redoStack = [];
                 updateUndoRedoButtons();

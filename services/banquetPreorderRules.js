@@ -367,6 +367,7 @@ function buildBanquetPreorderStatus(input = {}) {
 module.exports = {
     BANQUET_MENU_PRICE_RULE_CODES,
     buildBanquetPreorderRuleContract,
+    isBanquetPreorderApplicable,
     loadBanquetPreorderRuleContract,
     sanitizeBanquetPreorderRuleContract,
     resolveBanquetPreorderPlaceType,

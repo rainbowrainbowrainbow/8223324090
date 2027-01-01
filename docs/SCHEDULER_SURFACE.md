@@ -361,6 +361,8 @@ retained. See `docs/CATALOG_IMAGE_GENERATION.md`.
 off until somebody enables them on `/round-settings`. A reminder is claimed in `task_kpi_reminders` and a report in
 `repair_report_deliveries` before sending, so a restart or a second worker never repeats a message.
 
-While `TEAM_ACCESS` in `config/locationRounds.js` is false, all of it belongs to one tester: tasks are private to that person and
+`TEAM_ACCESS` in `config/locationRounds.js` is true since 2027-01-01: reminder steps go to the administrators on shift and the
+people chosen in the settings, a report goes to its chosen recipients and, when `to_shift` is on, to the administrators on shift.
+While it is false, all of it belongs to one tester: tasks are private to that person and
 every message goes only to the closed chat stored in `location_round_settings.test_channel_id`. Without the tester or the chat
 nothing is created or sent. Coverage: `tests/integration/location-rounds.integration.test.js`.

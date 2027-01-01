@@ -10,7 +10,7 @@ const {
     activeTaskBusinessContext, ensureTaskBusinessScope, ensureWritableTaskBusinessScope
 } = require('../services/taskBusinessScope');
 const {
-    closeRoundItem, createRoundRepair, followRepair, roundRepairPeople, roundView, scanLocation
+    closeRoundItem, createRoundRepair, followRepair, loadSettings, roundRepairPeople, roundView, scanLocation
 } = require('../services/locationRounds');
 const { findTester, isTestMode } = require('../services/locationRoundTestMode');
 const { normalizeUserId } = require('../services/taskPolicy');
@@ -67,6 +67,11 @@ function handle(scopeFor, work, { open = false } = {}) {
 }
 const read = work => handle(ensureTaskBusinessScope, work);
 const write = work => handle(ensureWritableTaskBusinessScope, work);
+// Without the settings row nothing would be saved, so the change is refused instead of looking successful.
+const manageWrite = work => write(async (req, context) => {
+    await loadSettings(pool, context.businessContext);
+    return work(req, context);
+});
 const savedSettings = async context => ({
     settings: { ...await rules.settingsView(pool, context), repairReports: await reportSettings(pool, context.businessContext) }
 });
@@ -113,55 +118,55 @@ router.get('/tasks/:taskId/marks', manage, read((req, context) => rules.roundMar
 
 router.get('/settings', manage, read((req, context) => savedSettings(context)));
 
-router.post('/rules', manage, write(async (req, context) => {
+router.post('/rules', manage, manageWrite(async (req, context) => {
     await rules.saveRule(pool, { ...context, body: req.body });
     return savedSettings(context);
 }));
-router.put('/rules/:ruleId', manage, write(async (req, context) => {
+router.put('/rules/:ruleId', manage, manageWrite(async (req, context) => {
     await rules.saveRule(pool, { ...context, ruleId: req.params.ruleId, body: req.body });
     return savedSettings(context);
 }));
-router.delete('/rules/:ruleId', manage, write(async (req, context) => {
+router.delete('/rules/:ruleId', manage, manageWrite(async (req, context) => {
     await rules.archiveRule(pool, { ...context, ruleId: req.params.ruleId });
     return savedSettings(context);
 }));
-router.put('/settings/people', manage, write(async (req, context) => {
+router.put('/settings/people', manage, manageWrite(async (req, context) => {
     await rules.savePeople(pool, { ...context, body: req.body });
     return savedSettings(context);
 }));
-router.put('/settings/reminders', manage, write(async (req, context) => {
+router.put('/settings/reminders', manage, manageWrite(async (req, context) => {
     await rules.saveReminders(pool, { ...context, body: req.body });
     return savedSettings(context);
 }));
-router.put('/settings/repair-channel', manage, write(async (req, context) => {
+router.put('/settings/repair-channel', manage, manageWrite(async (req, context) => {
     await rules.saveRepairChannel(pool, { ...context, body: req.body });
     return savedSettings(context);
 }));
-router.post('/settings/repair-channel', manage, write(async (req, context) => {
+router.post('/settings/repair-channel', manage, manageWrite(async (req, context) => {
     await rules.createRepairChannel(pool, context);
     return savedSettings(context);
 }));
-router.put('/settings/repair-reports/:kind', manage, write(async (req, context) => {
+router.put('/settings/repair-reports/:kind', manage, manageWrite(async (req, context) => {
     await saveReport(pool, { ...context, kind: req.params.kind, body: req.body });
     return savedSettings(context);
 }));
-router.post('/zones', manage, write(async (req, context) => {
+router.post('/zones', manage, manageWrite(async (req, context) => {
     await rules.saveZone(pool, { ...context, body: req.body });
     return savedSettings(context);
 }));
-router.put('/zones/:zoneId', manage, write(async (req, context) => {
+router.put('/zones/:zoneId', manage, manageWrite(async (req, context) => {
     await rules.saveZone(pool, { ...context, zoneId: req.params.zoneId, body: req.body });
     return savedSettings(context);
 }));
-router.delete('/zones/:zoneId', manage, write(async (req, context) => {
+router.delete('/zones/:zoneId', manage, manageWrite(async (req, context) => {
     await rules.archiveZone(pool, { ...context, zoneId: req.params.zoneId });
     return savedSettings(context);
 }));
-router.put('/settings/presence', manage, write(async (req, context) => {
+router.put('/settings/presence', manage, manageWrite(async (req, context) => {
     await rules.savePresence(pool, { ...context, body: req.body });
     return savedSettings(context);
 }));
-router.post('/settings/network', manage, write(async (req, context) => {
+router.post('/settings/network', manage, manageWrite(async (req, context) => {
     await rules.rememberNetwork(pool, context);
     return savedSettings(context);
 }));
@@ -170,11 +175,11 @@ router.get('/qr', manage, read(async (req, context) => ({
         ...context, locationId: req.query.locationId || null, origin: publicOrigin(req)
     })
 })));
-router.post('/locations/:locationId/rotate', manage, write(async (req, context) => {
+router.post('/locations/:locationId/rotate', manage, manageWrite(async (req, context) => {
     await rules.rotateCode(pool, { ...context, locationId: req.params.locationId });
     return savedSettings(context);
 }));
-router.put('/journal/:taskId/explanation', manage, write(async (req, context) => {
+router.put('/journal/:taskId/explanation', manage, manageWrite(async (req, context) => {
     await explainRound(pool, { ...context, taskId: req.params.taskId, body: req.body });
     return journal(req, context);
 }));

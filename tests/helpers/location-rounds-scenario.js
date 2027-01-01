@@ -135,8 +135,21 @@ async function runLocationRoundScenario(pool) {
         }
         assert.equal((await create(reader, { title: 'Ще раз' })).created, false);
         await pool.query("UPDATE tasks SET status = 'cancelled' WHERE id = $1", [saved[0].id]);
+        // Both chosen observers join the repair; a page that does not know the field keeps them.
+        const observers = [await person('watch-a'), await person('watch-b')];
+        for (const observer of observers) await join(observer);
+        const observerIds = observers.map(observer => observer.id).sort((a, b) => a - b);
+        const chosen = async () => (await pool.query('SELECT observer_user_ids AS ids FROM location_round_settings WHERE business_context = $1', [businessContext])).rows[0].ids.sort((a, b) => a - b);
+        await rules.savePeople(pool, { body: { observerUserIds: observerIds }, user: first, businessContext });
+        await rules.savePeople(pool, { body: {}, user: first, businessContext });
+        assert.deepEqual(await chosen(), observerIds);
+        await rejects(rules.savePeople(pool, { body: { observerUserIds: [2147483000] }, user: first, businessContext }), 'TASK_CHECKLIST_INVALID');
         const again = await create(second, { title: 'Кавомашина знову', ownerUserId: second.id, deadline: `${year}-03-02T15:00` });
         assert.equal(again.created, true);
+        assert.deepEqual((await pool.query('SELECT user_id FROM task_observers WHERE task_id = $1 AND user_id = ANY($2::int[]) ORDER BY user_id',
+            [again.repair.taskId, observerIds])).rows.map(row => row.user_id), observerIds);
+        await rules.savePeople(pool, { body: { observerUserIds: [] }, user: first, businessContext });
+        assert.deepEqual(await chosen(), []);
         assert.equal(new Date(again.repair.deadline).toISOString(), `${year}-03-02T13:00:00.000Z`);
         // An outsider gets nothing, and a deleted message can no longer become a repair.
         assert.equal(await chatRepairs.readableMessage(pool, await chatter('chat-d'), messageId), null);
@@ -202,6 +215,15 @@ async function runLocationRoundScenario(pool) {
         const failing = { log: { warn() {} }, deliverers: { crm: async () => { throw new Error('offline'); } } };
         await send(after(day(13), 30), failing);
         assert.deepEqual(await send(after(day(13), 40)), [], 'a failed report is not repeated');
+
+        // The report follows the schedule: whoever is on shift that day, together with the chosen people and only once.
+        await shift(ira, day(18));
+        await shift(olia, day(19));
+        await save('daily', { sendMinutes: 30, recipientIds: [], toShift: true });
+        assert.deepEqual([(await reportSettings(pool, businessContext)).daily.toShift, (await send(after(day(18), 30))).map(message => message.userId)], [true, [ira.id]]);
+        await save('daily', { sendMinutes: 30, recipientIds: [olia.id, first.id], toShift: true });
+        assert.deepEqual((await send(after(day(19), 30))).map(message => message.userId).sort((a, b) => a - b), [olia.id, first.id].sort((a, b) => a - b));
+        await save('daily', { sendMinutes: 30 });
 
         // No open repairs, no daily message. The change stays inside a transaction.
         const client = await pool.connect();
@@ -456,9 +478,9 @@ async function runLocationRoundScenario(pool) {
         assert.deepEqual([await zoneState(minutes(hours.opensAt, -1)), await zoneState(hours.opensAt)], [false, true]);
         assert.deepEqual(await remind(minutes(new Date(Math.min(hours.opensAt, board.deadline)), -1)), []);
 
-        // The late round goes to the shift and the department chat; its open task goes only to the executor and the copy.
+        // The late round goes to the shift and the department chat; its open task goes to the executor, the shift and the copy.
         const atStart = await remind(minutes(start, 1));
-        assert.deepEqual(atStart, [ira.id, olia.id, watcher.id, channel.slug, cleaner.id, watcher.id].sort());
+        assert.deepEqual(atStart, [ira.id, olia.id, watcher.id, channel.slug, cleaner.id, ira.id, olia.id, watcher.id].sort());
         assert.match(inbox.find(message => message.userId === channel.slug).metadata.taskReminder.url, /^\/profile\?/);
         assert.deepEqual(await remind(minutes(start, 2)), []);
         assert.deepEqual(await remind(minutes(start, 15)), ids(ira, olia, senior, watcher));
@@ -487,6 +509,11 @@ async function runLocationRoundScenario(pool) {
             return (await journal(director, true)).find(round => round.date === day(11));
         };
         const due = (await roundView(pool, { taskId: current.task_id, user: olia, scope, now: at(day(11), '09:00') })).deadline;
+        // Nobody is chosen for the steps: the administrators on shift still get each of them.
+        await rules.saveReminders(pool, { body: { ...steps, seniorUserId: null, directorUserId: null }, user: reserve, businessContext });
+        const opened = new Date(Math.max(companyDay(await loadCompanyWorkingHours(pool), day(11)).opensAt, due));
+        assert.deepEqual(await remind(minutes(opened, 15)), ids(olia, watcher));
+        assert.deepEqual(await remind(minutes(opened, 30)), ids(olia, watcher));
         assert.equal((await finish(minutes(due, 5))).outcome, 'late');
         const good = await finish(minutes(due, -5));
         assert.deepEqual([good.outcome, good.closed, good.scanned, good.people[0].items], ['on_time', good.total, 0, good.total]);
@@ -517,12 +544,13 @@ module.exports = {
             `INSERT INTO users (username, password_hash, name, role) VALUES ($1, 'test-only', 'QA власник обходів', 'creator') RETURNING id, username`,
             [`qa_rounds_owner_${randomBytes(4).toString('hex')}`])).rows[0];
         assert.equal((await provisionRounds(pool, owner)).rowCount, 1);
+        const access = config.TEAM_ACCESS;
         config.TEAM_ACCESS = true;
         try {
             await runLocationRoundScenario(pool);
         } finally {
             await removeProvisionedRounds(pool);
-            config.TEAM_ACCESS = false;
+            config.TEAM_ACCESS = access;
         }
     }
 };

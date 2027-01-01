@@ -1028,7 +1028,9 @@ async function runSuite(testDb, testFile, suiteMode) {
 
     const launchServerOnce = async () => {
         serverSpawnError = null;
-        server = spawn(process.execPath, ['server.js'], {
+        // These two suites walk the one-person mode of the location rounds; every other one runs the released setting.
+        const onePersonRounds = ['location-rounds-test-mode', 'location-rounds-actual-app'].some(name => testFile.includes(name));
+        server = spawn(process.execPath, [...(onePersonRounds ? ['--require', './tests/helpers/location-rounds-one-person.js'] : []), 'server.js'], {
             cwd: ROOT,
             env: serverEnv,
             stdio: ['ignore', 'pipe', 'pipe'],

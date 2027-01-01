@@ -48,7 +48,7 @@ async function inTransaction(db, work) {
 
 async function loadSettings(db, businessContext) {
     const { rows } = await db.query('SELECT * FROM location_round_settings WHERE business_context = $1', [businessContext]);
-    if (!rows[0]) throw checklistError('Налаштування обходів не знайдено.', 404, 'ROUND_SETTINGS_MISSING');
+    if (!rows[0]) throw checklistError('Обходи ще не налаштовано: немає стартових зон, місць і правила. Їх створюють один раз після оновлення CRM.', 404, 'ROUND_SETTINGS_MISSING');
     return rows[0];
 }
 

@@ -180,12 +180,12 @@ async function addRepairObservers(client, repair, actor, businessScope, pilot) {
     const params = [];
     const access = businessUserAccessSql(actor, params, 'u', businessScope);
     const { rows } = await client.query(
-        `SELECT u.id, u.name, ${access.roleSql} AS role, settings.observer_user_id IS NOT NULL AS is_observer
+        `SELECT u.id, u.name, ${access.roleSql} AS role, settings.business_context IS NOT NULL AS is_observer
          FROM users u
          LEFT JOIN location_round_settings settings
-             ON settings.business_context = 'event_genix' AND settings.observer_user_id = u.id
+             ON settings.business_context = 'event_genix' AND u.id = ANY(settings.observer_user_ids)
          WHERE u.is_active IS DISTINCT FROM FALSE
-           AND (settings.observer_user_id IS NOT NULL OR ${access.roleSql} IN ('director', 'creator'))
+           AND (settings.business_context IS NOT NULL OR ${access.roleSql} IN ('director', 'creator'))
            ${access.condition}`,
         params
     );
@@ -194,19 +194,29 @@ async function addRepairObservers(client, repair, actor, businessScope, pilot) {
         && ['наталія', 'наталія федорова', 'федорова наталія'].includes(profileName(row.name)));
     const testers = rows.filter(row => row.role === 'creator'
         && ['сергій', 'сергій арт', 'арт сергій'].includes(profileName(row.name)));
-    // The observer is chosen in the round settings. Until then the previous recipient stays.
-    const observer = rows.find(row => row.is_observer) || (directors.length === 1 ? directors[0] : null);
-    const name = observer?.name;
+    // The observers are chosen in the round settings. Until then the previous recipient stays.
+    const chosen = rows.filter(row => row.is_observer);
+    const observers = chosen.length ? chosen : directors.length === 1 ? directors : [];
     const tester = pilot && testers.length === 1 ? testers[0] : null;
-    const observerIds = [observer?.id, tester?.id].filter(id => id && id !== Number(repair.owner_user_id));
-    for (const id of observerIds) {
+    const observerIds = [...observers.map(person => person.id), tester?.id].filter(id => id && id !== Number(repair.owner_user_id));
+    for (const id of new Set(observerIds)) {
         await client.query(
             `INSERT INTO task_observers (task_id, user_id, access_level, added_by)
              VALUES ($1, $2, 'materials', $3) ON CONFLICT (task_id, user_id) DO NOTHING`,
             [repair.id, id, normalizeUserId(actor)]
         );
     }
-    if (!observer) return { message: 'Спостерігача за поломками не вибрано або його профіль вимкнено. Перевірте налаштування обходу.' };
+    if (!observers.length) return { message: 'Спостерігача за поломками не вибрано або його профіль вимкнено. Перевірте налаштування обходу.' };
+    const results = [];
+    for (const observer of observers) results.push(await notifyRepairObserver(client, repair, actor, observer));
+    const message = results.map(result => result.message).filter(Boolean).join(' ');
+    // One observer without Telegram is reported even when the others were notified.
+    const { status } = results.find(result => result.status === 'unavailable') || results.find(result => result.status) || {};
+    return { ...(status && { status }), ...(message && { message }) };
+}
+
+async function notifyRepairObserver(client, repair, actor, observer) {
+    const { name } = observer;
     if (observer.id === Number(repair.owner_user_id)) {
         return { message: `${name}: призначено виконавцем, тому діє звичайне сповіщення про призначення.` };
     }

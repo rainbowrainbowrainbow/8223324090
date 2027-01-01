@@ -9,6 +9,7 @@ const path = require('node:path');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 const { declineNotifications, requirePlaywright } = require('./chat-threads-layout-browser-smoke');
 const { pool } = require('../../db');
+const roundConfig = require('../../config/locationRounds');
 const { createTask } = require('../../services/taskEngine');
 const { kyivNow, runLocationRounds } = require('../../services/locationRounds');
 const { runLocationRoundReminders } = require('../../services/locationRoundReminders');
@@ -45,6 +46,8 @@ async function openPage(browser, { viewport, mobile, dark }, actor) {
 }
 
 async function run() {
+    // One person walks the test mode, which stays as the way back.
+    roundConfig.TEAM_ACCESS = false;
     fs.mkdirSync(OUTPUT, { recursive: true });
     const f = await createParkWorkFixture(['admin']);
     const [admin] = f.actors;

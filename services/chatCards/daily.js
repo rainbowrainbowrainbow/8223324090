@@ -16,7 +16,7 @@ const { companyDay, loadCompanyWorkingHours } = require('../companyWorkingHours'
 const { addCalendarDays, kyivClock } = require('../dashboardPeople');
 const { notRoundTestSql } = require('../locationRoundTestMode');
 const { canReadParkChatBooking, canReadParkChatChannel, positiveId } = require('../parkChatAccess');
-const { repairTaskSql } = require('../repairs');
+const { taskIsRepairSql } = require('../taskTaxonomy');
 const { taskActiveWorkSql, taskWorkloadDateSql } = require('../taskAutomationPolicy');
 const { taskIsPersonalSql } = require('../taskModeSql');
 const { buildTaskVisibilityScope } = require('../taskPolicy');
@@ -99,9 +99,9 @@ async function collectSummary(db, { today }) {
     const yesterday = addCalendarDays(today, -1);
     return {
         events: await eventIds(db, 'LEFT(b.date, 10) = $1', [yesterday]),
-        repairs: await taskIds(db, `${repairTaskSql('t')} AND LOWER(COALESCE(t.status, 'todo')) <> 'cancelled'
+        repairs: await taskIds(db, `${taskIsRepairSql('t')} AND LOWER(COALESCE(t.status, 'todo')) <> 'cancelled'
             AND (t.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Kyiv')::date = $2::date`, [today, yesterday]),
-        tasks: await taskIds(db, `NOT ${repairTaskSql('t')} AND (
+        tasks: await taskIds(db, `NOT ${taskIsRepairSql('t')} AND (
             (${taskActiveWorkSql('t')} AND ${AWAKE_SQL} AND ${taskWorkloadDateSql('t', '$1::date')} = $2::date)
             OR (t.outcome = 'missed' AND (t.missed_at AT TIME ZONE 'Europe/Kyiv')::date = $2::date))`, [today, yesterday])
     };
@@ -111,8 +111,8 @@ async function collectSummary(db, { today }) {
 async function collectHandover(db, { today, now }) {
     return {
         events: await eventIds(db, 'times.starts_at > $1 AND LEFT(b.date, 10) <= $2', [now, addCalendarDays(today, 1)]),
-        repairs: await taskIds(db, `${repairTaskSql('t')} AND ${taskActiveWorkSql('t')} AND ${AWAKE_SQL}`, [today]),
-        tasks: await taskIds(db, `NOT ${repairTaskSql('t')} AND ${taskActiveWorkSql('t')} AND ${AWAKE_SQL}
+        repairs: await taskIds(db, `${taskIsRepairSql('t')} AND ${taskActiveWorkSql('t')} AND ${AWAKE_SQL}`, [today]),
+        tasks: await taskIds(db, `NOT ${taskIsRepairSql('t')} AND ${taskActiveWorkSql('t')} AND ${AWAKE_SQL}
             AND (${taskWorkloadDateSql('t', '$1::date')} < $1::date OR t.deadline < ($2::timestamptz AT TIME ZONE 'UTC'))`, [today, now])
     };
 }

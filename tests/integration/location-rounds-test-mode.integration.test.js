@@ -28,7 +28,9 @@ const minutes = (date, count) => new Date(new Date(date).getTime() + count * 600
 test('location rounds in test mode belong to one person', {
     skip: process.env.RUN_LOCATION_ROUNDS_INTEGRATION !== 'true'
 }, async t => {
-    assert.equal(config.TEAM_ACCESS, false, 'the team stays off until the owner decides');
+    assert.equal(config.TEAM_ACCESS, true, 'the owner connected the team on 2027-01-01');
+    // The switch back to one person is the rollback, so it stays tested.
+    config.TEAM_ACCESS = false;
     const f = await createParkWorkFixture(['admin', 'director', 'hr', 'accountant']);
     const { db, root, api, origin, headers } = f;
     const [admin, director, second] = f.actors;
@@ -437,6 +439,7 @@ test('location rounds in test mode belong to one person', {
             assert.equal((await one('SELECT count(*)::int AS n FROM repair_report_deliveries')).n, 0);
         });
     } finally {
+        config.TEAM_ACCESS = true;
         await db.end();
         await pool.end();
     }

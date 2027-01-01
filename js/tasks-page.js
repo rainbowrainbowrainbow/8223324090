@@ -891,7 +891,6 @@ function syncMaysternyaTaskUi() {
     setTextWithDefault('[data-summary-view="waiting"] span', enabled, 'Очікують');
     const categorySelect = document.getElementById('taskCategory');
     ensureSelectOption(categorySelect, 'operational', enabled ? 'Follow-up' : 'Операційні');
-    ensureSelectOption(categorySelect, 'maintenance', 'Технічні');
     syncSelectOptionText('taskCategory', 'event', enabled, 'Сесії');
     syncSelectOptionText('taskCategory', 'orders', enabled, 'Запити');
     syncSelectOptionText('taskCategory', 'trampoline', enabled, 'Ресурси');

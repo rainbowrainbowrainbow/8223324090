@@ -13,7 +13,7 @@ const CHAT_RECIPIENT_ID = 0;
 const after = (date, minutes) => new Date(date.getTime() + minutes * MINUTE);
 
 // Steps count from the opening, but never run before the round itself is late.
-// In the test nobody is chosen for the steps, but the chat still shows every one of them.
+// Every step goes to the administrators on shift, also when nobody else is chosen for it.
 function currentStage(round, day, now, test) {
     const start = new Date(Math.max(day.opensAt, new Date(round.deadline)));
     const stages = [
@@ -21,8 +21,8 @@ function currentStage(round, day, now, test) {
         test && { key: 'hour', at: after(new Date(round.deadline), -LEAD_MINUTES) },
         // One minute later than the deadline: the hour-before reminder already owns the deadline itself as its key.
         { key: 'deadline', at: after(new Date(round.deadline), 1) },
-        (test || round.senior_user_id) && { key: 'senior', at: after(start, round.senior_after_minutes), userId: round.senior_user_id },
-        (test || round.director_user_id) && { key: 'director', at: after(start, round.director_after_minutes), userId: round.director_user_id }
+        { key: 'senior', at: after(start, round.senior_after_minutes), userId: round.senior_user_id },
+        { key: 'director', at: after(start, round.director_after_minutes), userId: round.director_user_id }
     ].filter(Boolean);
     // After a power cut only the latest step is sent, not every missed one.
     return stages.filter(stage => stage.at <= now).sort((a, b) => a.at - b.at).pop() || null;
@@ -99,9 +99,9 @@ async function runLocationRoundReminders(db, { now = new Date(), deliverers = {}
         const testChat = test ? (await findTester(db, round.business_context))?.chat_slug || null : null;
         const stage = CLOSED_STATUSES.includes(round.status) ? null : currentStage(round, day, now, test);
         const progress = stage && await openRound(db, round.task_id);
+        const shift = await listAdministratorsOnShift(db, round.business_context, date);
+        const onShift = shift.users.length ? shift.users.map(person => person.id) : [round.fallback_user_id];
         if (progress) {
-            const shift = await listAdministratorsOnShift(db, round.business_context, date);
-            const onShift = shift.users.length ? shift.users.map(person => person.id) : [round.fallback_user_id];
             await send({
                 round, taskId: round.task_id, title: round.title, dueAt: stage.at, stage: stage.key,
                 userIds: [...onShift, stage.userId, round.copy_user_id],
@@ -121,9 +121,9 @@ async function runLocationRoundReminders(db, { now = new Date(), deliverers = {}
         for (const repair of repairs) {
             await send({
                 round, taskId: repair.id, title: repair.title, dueAt: day.opensAt, stage: 'not_ready',
-                userIds: [repair.owner_user_id, round.copy_user_id],
+                userIds: [repair.owner_user_id, ...onShift, round.copy_user_id],
                 chatSlug: testChat,
-                text: `Парк уже відкрито, а задачу з обходу не виконано: ${repair.title}.${test ? forTeam('виконавцю задачі') : ''}`,
+                text: `Парк уже відкрито, а задачу з обходу не виконано: ${repair.title}.${test ? forTeam('виконавцю задачі й усім адміністраторам на зміні') : ''}`,
                 stillDue: async () => (await db.query(`SELECT 1 FROM tasks repair WHERE repair.id = $1 AND ${openSql}`,
                     [repair.id, CLOSED_STATUSES])).rowCount === 1
             });

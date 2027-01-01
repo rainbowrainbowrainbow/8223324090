@@ -3,6 +3,7 @@
 const { companyDay, loadCompanyWorkingHours } = require('./companyWorkingHours');
 const { CLOSED_STATUSES, inTransaction, kyivNow } = require('./locationRounds');
 const { audit } = require('./locationRoundRules');
+const { listAdministratorsOnShift } = require('./locationRoundShift');
 const { businessRecipientSql } = require('./businessUserAccess');
 const { findTester, isTestMode, notRoundTestSql } = require('./locationRoundTestMode');
 const { listRepairs } = require('./repairs');
@@ -28,7 +29,7 @@ async function reportSettings(db, businessContext) {
         const row = rows.find(item => item.kind === kind);
         return [kind, {
             enabled: row?.enabled === true, sendMinutes: row?.send_minutes ?? DEFAULTS[kind],
-            recipientIds: row?.recipient_user_ids || [], channelMode: row?.channel_mode || 'crm'
+            recipientIds: row?.recipient_user_ids || [], toShift: row?.to_shift === true, channelMode: row?.channel_mode || 'crm'
         }];
     }));
 }
@@ -53,20 +54,21 @@ async function saveReport(db, { kind, body: input = {}, user, businessContext })
     if (!Array.isArray(body.recipientIds) || body.recipientIds.length > MAX_RECIPIENTS) throw checklistError('Вибери отримувачів зі списку.');
     const recipientIds = [...new Set(body.recipientIds.map(id => checklistId(id)))];
     const enabled = body.enabled === true;
+    const toShift = body.toShift === true;
     if (!test && (await activeRecipients(db, businessContext, recipientIds)).length !== recipientIds.length) {
         throw checklistError('Вибери отримувачів зі списку.');
     }
-    if (!test && enabled && !recipientIds.length) throw checklistError('Щоб увімкнути, вибери хоча б одного отримувача.');
+    if (!test && enabled && !toShift && !recipientIds.length) throw checklistError('Щоб увімкнути, познач адміністраторів на зміні або вибери отримувача.');
     await inTransaction(db, async client => {
         await client.query(
             `INSERT INTO repair_report_settings
-                (business_context, kind, enabled, send_minutes, recipient_user_ids, channel_mode, updated_by_user_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+                (business_context, kind, enabled, send_minutes, recipient_user_ids, channel_mode, updated_by_user_id, to_shift)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (business_context, kind) DO UPDATE SET enabled = EXCLUDED.enabled, send_minutes = EXCLUDED.send_minutes,
-                recipient_user_ids = EXCLUDED.recipient_user_ids, channel_mode = EXCLUDED.channel_mode,
+                recipient_user_ids = EXCLUDED.recipient_user_ids, channel_mode = EXCLUDED.channel_mode, to_shift = EXCLUDED.to_shift,
                 updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = NOW()`,
-            [businessContext, kind, enabled, sendMinutes, recipientIds, body.channelMode, normalizeUserId(user)]);
-        await audit(client, businessContext, user, `${kind}_report_saved`, { enabled, sendMinutes, recipientIds, channelMode: body.channelMode });
+            [businessContext, kind, enabled, sendMinutes, recipientIds, body.channelMode, normalizeUserId(user), toShift]);
+        await audit(client, businessContext, user, `${kind}_report_saved`, { enabled, sendMinutes, recipientIds, toShift, channelMode: body.channelMode });
     });
 }
 
@@ -138,7 +140,7 @@ async function hasOpenRound(db, businessContext, date) {
            AND subtask.inspection_status = 'pending' LIMIT 1`, [date, businessContext, CLOSED_STATUSES])).rowCount > 0;
 }
 
-/** One tick: the daily list of open repairs and the Monday report, once to each chosen person. */
+/** One tick: the daily list of open repairs and the Monday report, once to each chosen person and administrator on shift. */
 async function runRepairReports(db, { now = new Date(), deliverers = {}, log = null } = {}) {
     const stats = { sent: 0, failed: 0, empty: 0 };
     const { rows: reports } = await db.query('SELECT * FROM repair_report_settings WHERE enabled ORDER BY business_context, kind');
@@ -160,7 +162,8 @@ async function runRepairReports(db, { now = new Date(), deliverers = {}, log = n
 
         const claimed = [];
         const tester = test ? await findTester(db, businessContext) : null;
-        const people = !test ? await activeRecipients(db, businessContext, report.recipient_user_ids) : tester?.chat_slug ? [tester] : [];
+        const onShift = !test && report.to_shift ? (await listAdministratorsOnShift(db, businessContext, date)).users.map(person => person.id) : [];
+        const people = !test ? await activeRecipients(db, businessContext, [...report.recipient_user_ids, ...onShift]) : tester?.chat_slug ? [tester] : [];
         for (const person of people) {
             // Without a linked Telegram the report still arrives, in the CRM.
             for (const channel of !test && person.telegram_chat_id ? CHANNEL_MODES[report.channel_mode] : ['crm']) {

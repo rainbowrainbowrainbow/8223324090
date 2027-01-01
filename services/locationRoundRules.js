@@ -206,21 +206,26 @@ async function archiveZone(db, { zoneId, user, businessContext }) {
     });
 }
 
+const MAX_OBSERVERS = 10;
+
 async function savePeople(db, { body = {}, user, businessContext }) {
     assertTeamSetting();
     const read = await personReader(db, businessContext);
     const reserve = read(body.reserveUserId ?? null);
     const qrOwner = read(body.qrOwnerUserId ?? null);
     // A page opened before this field existed does not send it, and that must not clear the saved choice.
-    const keepObserver = body.observerUserId === undefined;
-    const observer = keepObserver ? null : read(body.observerUserId);
+    const keepObservers = body.observerUserIds === undefined;
+    if (!keepObservers && (!Array.isArray(body.observerUserIds) || body.observerUserIds.length > MAX_OBSERVERS)) {
+        throw checklistError('Вибери спостерігачів зі списку.');
+    }
+    const observers = keepObservers ? [] : [...new Set(body.observerUserIds.map(id => read(id ?? undefined)))];
     await inTransaction(db, async client => {
         await client.query(
             `UPDATE location_round_settings SET reserve_user_id = $2, qr_owner_user_id = $3, updated_by_user_id = $4,
-                    observer_user_id = CASE WHEN $6 THEN observer_user_id ELSE $5 END,
+                    observer_user_ids = CASE WHEN $6 THEN observer_user_ids ELSE $5::int[] END,
                     updated_at = NOW()
-             WHERE business_context = $1`, [businessContext, reserve, qrOwner, normalizeUserId(user), observer, keepObserver]);
-        await audit(client, businessContext, user, 'people_saved', { reserveUserId: reserve, qrOwnerUserId: qrOwner, ...(keepObserver ? {} : { observerUserId: observer }) });
+             WHERE business_context = $1`, [businessContext, reserve, qrOwner, normalizeUserId(user), observers, keepObservers]);
+        await audit(client, businessContext, user, 'people_saved', { reserveUserId: reserve, qrOwnerUserId: qrOwner, ...(keepObservers ? {} : { observerUserIds: observers }) });
     });
 }
 
@@ -392,7 +397,7 @@ async function settingsView(db, { businessContext, ip }) {
         people: {
             reserveUserId: settings.reserve_user_id,
             qrOwnerUserId: settings.qr_owner_user_id,
-            observerUserId: settings.observer_user_id,
+            observerUserIds: settings.observer_user_ids,
             fallbackName: fallbackOwner ? taskPersonLabel(fallbackOwner) : null,
             options: await listPeople(db, businessContext)
         },

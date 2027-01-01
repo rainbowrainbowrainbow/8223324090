@@ -130,6 +130,12 @@
     const select = (name, label, selected, empty, options = state.people.options) => `<label>${label}<select name="${name}">${option('', empty, !selected)}
         ${options.map(item => option(item.id, item.name, item.id === selected)).join('')}</select></label>`;
 
+    function pickPeople(name, legend, ids) {
+        const people = [...state.people.options].sort((a, b) => ids.includes(b.id) - ids.includes(a.id));
+        return `<fieldset class="lr-pick"><legend>${legend}</legend>${people.map(person => `<label class="lr-switch"><input type="checkbox" name="${name}" value="${person.id}"
+            ${ids.includes(person.id) ? 'checked' : ''}> ${esc(person.name)}</label>`).join('')}</fieldset>`;
+    }
+
     function remindersRow() {
         const r = state.reminders;
         const minutes = (name, label, value) => `<label>${label}<input type="number" name="${name}" min="5" max="240" required value="${value}"></label>`;
@@ -142,11 +148,11 @@
         }
         const steps = [[r.seniorUserId, r.seniorAfterMinutes], [r.directorUserId, r.directorAfterMinutes]]
             .filter(([id]) => id).map(([id, after]) => `${personName(id) || 'вибрана людина'} через ${after} хв`);
-        return row('reminders', 'Нагадування', `За годину й після терміну — усім на зміні${steps.length ? ` · ${steps.join(' · ')}` : ' · ⚠ старших не вибрано'}`, `<form data-form="reminders">
-            <p>Якщо парк уже відкрито, а обхід не закрито, нагадування отримують усі адміністратори на зміні й людина зі сходинки. Після закриття обходу нагадування припиняються.</p>
-            <div class="lr-fields">${select('seniorUserId', 'Перша сходинка', r.seniorUserId, 'Нікому')}${minutes('seniorAfterMinutes', 'Через скільки хвилин після відкриття', r.seniorAfterMinutes)}</div>
-            <div class="lr-fields">${select('directorUserId', 'Друга сходинка', r.directorUserId, 'Нікому')}${minutes('directorAfterMinutes', 'Через скільки хвилин після відкриття', r.directorAfterMinutes)}</div>
-            ${select('copyUserId', 'Кому надсилати копію всіх нагадувань', r.copyUserId, 'Нікому')}
+        return row('reminders', 'Нагадування', `За годину й після терміну — усім на зміні${steps.length ? ` · ${steps.join(' · ')}` : ` · ще раз через ${r.seniorAfterMinutes} і ${r.directorAfterMinutes} хв після відкриття`}`, `<form data-form="reminders">
+            <p>Якщо парк уже відкрито, а обхід не закрито, нагадування отримують усі адміністратори на зміні. За потреби додай до сходинки ще одну людину. Після закриття обходу нагадування припиняються.</p>
+            <div class="lr-fields">${select('seniorUserId', 'Перша сходинка', r.seniorUserId, 'Лише адміністратори на зміні')}${minutes('seniorAfterMinutes', 'Через скільки хвилин після відкриття', r.seniorAfterMinutes)}</div>
+            <div class="lr-fields">${select('directorUserId', 'Друга сходинка', r.directorUserId, 'Лише адміністратори на зміні')}${minutes('directorAfterMinutes', 'Через скільки хвилин після відкриття', r.directorAfterMinutes)}</div>
+            ${select('copyUserId', 'Кому ще надсилати копію всіх нагадувань', r.copyUserId, 'Лише адміністратори на зміні')}
             ${select('chatChannelId', 'Чат відділу для картки про незакритий обхід', r.chatChannelId, 'Не надсилати', r.channels)}
             <p class="lr-hint">Куди надходять особисті нагадування (CRM чи Telegram), вибирають у загальних налаштуваннях CRM, у пункті про нагадування за годину.</p>
             <button type="submit" class="lr-primary">Зберегти</button></form>`);
@@ -180,14 +186,13 @@
     function reportRow(kind) {
         const r = state.repairReports[kind];
         const { title, when, about, time } = reports[kind];
-        const chosen = id => r.recipientIds.includes(id);
         const teamAddress = () => `<div class="lr-fields">${time(r)}<label>Куди надсилати<select name="channelMode">${[['crm', 'CRM'], ['telegram', 'Telegram'], ['both', 'CRM і Telegram']]
                 .map(([id, name]) => option(id, name, id === r.channelMode)).join('')}</select></label></div>
-            <fieldset class="lr-pick"><legend>Отримувачі</legend>${people.map(person => `<label class="lr-switch"><input type="checkbox" name="recipient" value="${person.id}"
-                ${chosen(person.id) ? 'checked' : ''}> ${esc(person.name)}</label>`).join('')}</fieldset>
+            <label class="lr-switch"><input type="checkbox" name="toShift" ${r.toShift ? 'checked' : ''}> Адміністраторам, які того дня на зміні</label>
+            ${pickPeople('recipient', 'Кому ще', r.recipientIds)}
             <p class="lr-hint">У кого Telegram не під’єднано, той отримає повідомлення в CRM. Якщо зберегти після часу надсилання, перше повідомлення прийде наступного разу.</p>`;
-        const people = [...state.people.options].sort((a, b) => chosen(b.id) - chosen(a.id));
-        return row(`report-${kind}`, title, r.enabled ? `${when(r)} · ${state.testMode ? 'у закритий чат' : `отримувачів: ${r.recipientIds.length}`}` : 'Вимкнено', `<form data-form="report" data-kind="${kind}">
+        const addressees = [r.toShift && 'адміністраторам на зміні', r.recipientIds.length && `вибраним людям: ${r.recipientIds.length}`].filter(Boolean).join(' і ');
+        return row(`report-${kind}`, title, r.enabled ? `${when(r)} · ${state.testMode ? 'у закритий чат' : addressees}` : 'Вимкнено', `<form data-form="report" data-kind="${kind}">
             <p>${about}</p>
             <label class="lr-switch"><input type="checkbox" name="enabled" ${r.enabled ? 'checked' : ''}> Надсилати</label>
             ${state.testMode ? `<div class="lr-fields">${time(r)}</div><p class="lr-hint">Приходить лише у твій закритий чат. Якщо зберегти після часу надсилання, перше повідомлення прийде наступного разу.</p>` : teamAddress()}
@@ -201,7 +206,7 @@
             <p>Обхід отримують усі адміністратори, які сьогодні в графіку. Резервна людина отримує його, коли на зміні нікого немає або ні в кого немає акаунта CRM.</p>
             ${select('reserveUserId', 'Резервна людина', p.reserveUserId, fallback)}
             ${select('qrOwnerUserId', 'Хто відновлює пошкоджені QR', p.qrOwnerUserId, fallback)}
-            ${select('observerUserId', 'Хто спостерігає за поломками', p.observerUserId, 'Не вибрано')}
+            ${pickPeople('observer', 'Хто спостерігає за поломками', p.observerUserIds)}
             <button type="submit" class="lr-primary">Зберегти</button></form>`);
     }
 
@@ -283,12 +288,12 @@
         }
         if (form.dataset.form === 'people') {
             return void save('/settings/people', 'PUT', { reserveUserId: number('reserveUserId'), qrOwnerUserId: number('qrOwnerUserId'),
-                observerUserId: number('observerUserId') }, 'Збережено.');
+                observerUserIds: data.getAll('observer').map(Number) }, 'Збережено.');
         }
         if (form.dataset.form === 'report') {
             const { kind } = form.dataset;
             return void save(`/settings/repair-reports/${kind}`, 'PUT', { enabled: on('enabled'), channelMode: data.get('channelMode'),
-                sendMinutes: reports[kind].read(data.get('time')), recipientIds: data.getAll('recipient').map(Number) }, 'Збережено.');
+                sendMinutes: reports[kind].read(data.get('time')), recipientIds: data.getAll('recipient').map(Number), toShift: on('toShift') }, 'Збережено.');
         }
         if (form.dataset.form === 'reminders') {
             const names = ['seniorUserId', 'seniorAfterMinutes', 'directorUserId', 'directorAfterMinutes', 'copyUserId', 'chatChannelId'];

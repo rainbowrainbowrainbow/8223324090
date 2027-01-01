@@ -71,19 +71,23 @@
             var html = state.known.has(id) ? slotHtml(state.known.get(id), {
                 isRepairChannel: state.isRepairChannel, canCreate: state.canCreate, isReply: Boolean(el.querySelector('.chat-reply-block'))
             }) : '';
-            if (!html) { if (slot) slot.remove(); return; }
+            if (!html) { if (slot) slot.remove(); return Boolean(slot); }
             if (!slot) {
                 slot = doc.createElement('div');
                 slot.className = 'chat-repair-slot';
                 (el.querySelector('.chat-bubble') || el).appendChild(slot);
             }
-            if (slot._html !== html) { slot._html = html; slot.innerHTML = html; }
+            if (slot._html === html) return false;
+            slot._html = html;
+            slot.innerHTML = html;
+            return true;
         }
 
         function renderAll() {
             var atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
-            messages().forEach(render);
-            if (atEnd) list.scrollTop = list.scrollHeight;
+            // Scroll only after a real change: an idle redraw would pull the message from under the pointer.
+            var changed = messages().map(render).some(Boolean);
+            if (changed && atEnd) list.scrollTop = list.scrollHeight;
         }
 
         function request(path, options) {

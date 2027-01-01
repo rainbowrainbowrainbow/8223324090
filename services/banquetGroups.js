@@ -3165,7 +3165,7 @@ async function persistDerivedBookingSetMetadata(
     ];
     const activityIds = orderedActivities.map(row => String(row.program_id || '')).filter(Boolean);
     const totalDuration = orderedActivities.reduce((sum, row) => sum + Number(row.duration || 0), 0);
-    const totalPrice = orderedActivities.reduce((sum, row) => sum + Number(row.price || 0), 0);
+    const totalPrice = Math.round(orderedActivities.reduce((sum, row) => sum + Number(row.price || 0) * 100, 0)) / 100;
     const schedule = orderedActivities.map((row, index) => ({
         activityIndex: index + 1,
         bookingId: row.id,

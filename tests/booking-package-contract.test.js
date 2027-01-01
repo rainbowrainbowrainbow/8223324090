@@ -634,6 +634,7 @@ function createBookingMenuCatalogHarness() {
     });
     context.window.BookingForm = context.BookingForm;
 
+    context.window.BookingPackageRenderer = { formatBookingMenuPositionMoney: (item, key = 'subtotal') => context.formatPrice(item[key] || 0) };
     vm.createContext(context);
     vm.runInContext(bookingJs.slice(start, end), context, { filename: 'js/booking.js' });
     context.refreshAnimatorSelectsForCurrentSlot = async () => {
@@ -950,6 +951,7 @@ function createMultiActivityScheduleHarness(options = {}) {
         bookingChildrenCountFromBooking: booking => booking?.kidsCount || null,
         buildExtraData: programId => ({ productId: programId }),
         buildBookingWorkspaceExtraData: () => ({ source: 'test_schedule_harness' }),
+        pinataServiceSumHidden: () => false,
         formatDate: value => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10)),
         normalizeBookingDateKey: value => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10)),
         timeToMinutes: value => {
@@ -1255,6 +1257,10 @@ function createBookingDrawerSummaryHarness(options = {}) {
         bookingActivityPriceValue: program => Math.round(Number(program?.price || 0) * 100) / 100,
         bookingActivityPriceLabel: program => `${Number(program?.price || 0)} грн`,
         formatBookingPackageEntryAmount: entry => `${Number(entry?.subtotal || 0)} грн`,
+        bookingMenuHiddenSum: () => '',
+        bookingRentalHiddenSum: () => '',
+        bookingPinataPriceHidden: () => false,
+        formatBookingMenuPositionMoney: (item, key = 'subtotal') => `${Number(item?.[key] || 0)} грн`,
         formatBookingMenuPositionQuantity: item => `${item.quantity} portions`,
         getSelectedActivityScheduleRows: () => options.scheduleRows || [
             { programId: 'pinata', program: programs[0], time: '13:00', endTime: '13:15' },
@@ -6530,6 +6536,7 @@ test('per-child amounts follow a workshop in either position and never truncate 
     context.formatPrice = String;
     context.getPinataModeValue = () => 'none';
     context.isPinataProgram = () => false;
+    context.bookingPinataPriceHidden = () => false;
     const source = read('js', 'booking.js');
     vm.runInContext(['syncBookingParticipantFields', 'validBookingChildCount', 'bookingActivityBasePriceValue',
         'bookingActivityPriceValue', 'bookingActivityPriceLabel', 'getProgramBasePrice', 'resetBookingTshirtSizes']

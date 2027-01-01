@@ -119,8 +119,15 @@ function isFinancialFieldKey(key) {
     return keyParts(key).some(part => FINANCIAL_KEY_TOKENS.has(part));
 }
 
+const HIDDEN_SUM_TEXT = '[сума прихована]';
+
 function redactMoneyText(value) {
-    return String(value).replace(MONEY_TEXT_PATTERN, '[сума прихована]');
+    return String(value).replace(MONEY_TEXT_PATTERN, HIDDEN_SUM_TEXT);
+}
+
+/** The sums of a text, in the order in which redactMoneyText hides them. */
+function sumsInText(value) {
+    return String(value).match(MONEY_TEXT_PATTERN) || [];
 }
 
 function parseJsonContainerString(value) {
@@ -259,12 +266,14 @@ function installRevenueResponseShaper(req, res, next, canViewRevenue, options = 
 }
 
 module.exports = {
+    HIDDEN_SUM_TEXT,
     isFinancialFieldKey,
     redactMoneyText,
     redactRevenueFields,
     redactRevenueFieldKeys,
     parseOptionalRevenueAmount,
     shapeRevenuePayload,
+    sumsInText,
     shapeBanquetSummaryForRevenueAccess,
     shapeBanquetGroupForRevenueAccess,
     installRevenueResponseShaper

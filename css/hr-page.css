@@ -6145,6 +6145,9 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     gap: 10px;
     padding: 0 14px 13px;
 }
+@media (min-width: 1181px) {
+    .hr-profession-condition-grid.is-hours-only { grid-template-columns: 1fr 1fr; }
+}
 .hr-profession-condition-grid fieldset {
     min-width: 0;
     margin: 0;

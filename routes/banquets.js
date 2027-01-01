@@ -2,6 +2,7 @@
 
 const { isDeepStrictEqual } = require('node:util');
 const router = require('express').Router();
+const { pool } = require('../db');
 const { authenticateToken, canUseAction, requireAction } = require('../middleware/auth');
 const { validateDate, validateId, validateBanquetCreationContext } = require('../services/booking');
 const {
@@ -44,6 +45,7 @@ const {
     idempotencyKeyFromInput
 } = require('../services/banquetCancellation');
 const { shapeBanquetGroupForRevenueAccess } = require('../services/revenueAccessPolicy');
+const { keepCopiedSums } = require('../services/hiddenSums');
 const { createLogger } = require('../utils/logger');
 const { isBookingSubstitutionGuard, bookingSubstitutionConflict } = require('../services/staffSubstitutionBooking');
 const { isAfishaSubstitutionConflict } = require('../services/afishaBirthdaySlots');
@@ -52,6 +54,7 @@ const log = createLogger('Banquets');
 
 router.use(authenticateToken);
 router.use(require('../services/bookingVisits').detachVisit);
+router.use(require('../services/bookingFieldAccess').installSavedBookingAccess);
 
 function parsePositiveInteger(value) {
     const text = String(value || '').trim();
@@ -328,7 +331,8 @@ router.post('/from-source/member-booking', async (req, res) => {
         const result = await createMemberBookingFromSourceBooking({
             visit: req.bookingVisit,
             sourceBookingId,
-            memberBooking: req.body?.booking || req.body?.memberBooking || req.body?.member_booking,
+            memberBooking: await keepCopiedSums(pool, req.body?.booking || req.body?.memberBooking || req.body?.member_booking,
+                { user: req.user, businessContext }),
             role: req.body?.role,
             businessContext,
             user: req.user,
@@ -355,7 +359,8 @@ router.post('/from-source/activity-booking', async (req, res) => {
             expectedMode: 'new'
         });
         if (!banquetContext) return;
-        const activityBooking = req.body?.booking || req.body?.activityBooking || req.body?.activity_booking;
+        const activityBooking = await keepCopiedSums(pool, req.body?.booking || req.body?.activityBooking || req.body?.activity_booking,
+            { user: req.user, businessContext });
         const linkedBookings = Array.isArray(req.body?.linkedBookings)
             ? req.body.linkedBookings
             : (Array.isArray(req.body?.linked) ? req.body.linked : []);
@@ -496,7 +501,8 @@ router.post('/:groupId/activity-booking', async (req, res) => {
         if (!validateId(sourceBookingId)) {
             return res.status(400).json({ success: false, error: 'Invalid source booking ID' });
         }
-        const activityBooking = req.body?.booking || req.body?.activityBooking || req.body?.activity_booking;
+        const activityBooking = await keepCopiedSums(pool, req.body?.booking || req.body?.activityBooking || req.body?.activity_booking,
+            { user: req.user, businessContext });
         const linkedBookings = Array.isArray(req.body?.linkedBookings)
             ? req.body.linkedBookings
             : (Array.isArray(req.body?.linked) ? req.body.linked : []);
@@ -529,7 +535,8 @@ router.post('/:groupId/member-booking', async (req, res) => {
             visit: req.bookingVisit,
             groupId,
             sourceBookingId: req.body?.sourceBookingId || req.body?.source_booking_id,
-            memberBooking: req.body?.booking || req.body?.memberBooking || req.body?.member_booking,
+            memberBooking: await keepCopiedSums(pool, req.body?.booking || req.body?.memberBooking || req.body?.member_booking,
+                { user: req.user, businessContext }),
             role: req.body?.role,
             businessContext,
             user: req.user

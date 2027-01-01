@@ -1742,6 +1742,16 @@ async function getDepositProjectionForBooking(bookingIdInput, businessContextInp
     return depositProjection(row, context);
 }
 
+/**
+ * The deposit that counts for the status of a menu when a booking is saved: the request may not name it, and a person who
+ * does not see it cannot change it.
+ */
+async function depositOfSavedBooking(db, bookingId, businessContext, { user, sent } = {}) {
+    if (sent && seesSums(user)) return sent;
+    const context = await resolveDepositContextFromBooking(bookingId, businessContext, { db });
+    return mapDepositRow(await findDepositForContext(db, context)) || sent || null;
+}
+
 async function getDepositProjectionForGroup(groupIdInput, businessContextInput, options = {}) {
     const args = typeof groupIdInput === 'object' && groupIdInput !== null
         ? groupIdInput
@@ -1830,6 +1840,7 @@ module.exports = {
     attachAccountantTask,
     BanquetDepositError,
     confirmDeposit,
+    depositOfSavedBooking,
     createOrLoadDepositHandoff,
     getDepositProjectionById,
     getDepositProjectionForBooking,

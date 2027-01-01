@@ -233,6 +233,35 @@
             <a class="agency-map" href="${esc(mapUrl(visit.address))}" target="_blank" rel="noopener">Відкрити на карті</a>`;
     }
 
+    // ---- The card of a booking: one line with the address, AGENCY-CARD-ADDRESS-1 ----
+
+    /** The address for the reader: of any party for who sees customer contacts, only of the own one for a host. */
+    async function cardAddress(id, date) {
+        if (!ownOnly) {
+            try {
+                return (await request(`/booking/${encodeURIComponent(id)}`)).visit?.address;
+            } catch (error) {
+                if (error.status !== 403) throw error;
+            }
+        }
+        const { stops } = await request(`/mine?date=${encodeURIComponent(date)}`);
+        return stops.find(stop => stop.programs.some(item => [item.id, item.rootId].includes(id)))?.visit?.address;
+    }
+
+    /** The place of the line. It stays hidden without an address or when it did not load: the card works as before. */
+    function addressHtml(booking) {
+        if (!active() || !booking?.id) return '';
+        const id = String(booking.id);
+        setTimeout(async () => {
+            const row = [...document.querySelectorAll('[data-visit-address]')].find(item => item.dataset.visitAddress === id);
+            const address = row && await cardAddress(id, booking.date).catch(() => null);
+            if (!address) return;
+            row.querySelector('.value').innerHTML = `<a class="agency-card-address" href="${esc(mapUrl(address))}" target="_blank" rel="noopener" aria-label="Відкрити на карті: ${esc(address)}">${esc(address)}</a>`;
+            row.hidden = false;
+        }, 0);
+        return `<div class="booking-detail-row" data-visit-address="${esc(id)}" hidden><span class="label">Адреса:</span><span class="value"></span></div>`;
+    }
+
     // ---- Timeline: all roads for a manager, the own ones for a host ----
 
     let dayTurn = 0;
@@ -433,5 +462,5 @@
         });
     }
 
-    return { PLACE, active, fee, keepPlace, load, missingAddress, mountZones, open, routeBodyHtml, routeHtml, stopHtml, value };
+    return { PLACE, active, addressHtml, fee, keepPlace, load, missingAddress, mountZones, open, routeBodyHtml, routeHtml, stopHtml, value };
 }));

@@ -62,11 +62,11 @@ const PROTECTED_TIMELINE_BLOCKS = [
         file: 'js/booking.js',
         start: "function bookingDetailSafeRender(section, booking = {}, renderFn, fallback = '')",
         end: 'function selectedBanquetCandidateRole(bookingId)',
-        sha256: '4c28546d01c58ec0aa85683bf8319f25858642518482d9fec8ff9b080d934746',
+        sha256: 'e1a1f689176a3abdaed900b96a2931c5243b556829f1081af87bf02009220ee0',
         approval: {
-            approvedBy: 'Product owner (explicit CHAT-NOTES-IN-BOOKING and CHAT-SHARE-BUTTON approvals)',
-            approvedOn: '2026-12-31',
-            reason: 'Two approved lines: a place for the block «З чату» after the comment (2026-12-31) and the button «У чат» in the menu «Ще» next to «Чат команди» (2026-12-29). Identity, sources, prices, order of fields, saving and modal ownership remain unchanged.'
+            approvedBy: 'Product owner (explicit AGENCY-CARD-ADDRESS-1, CHAT-NOTES-IN-BOOKING and CHAT-SHARE-BUTTON approvals)',
+            approvedOn: '2027-01-01',
+            reason: 'Three approved lines: the address of a party after the comment, only in the agency mode (2027-01-01), a place for the block «З чату» after the comment (2026-12-31) and the button «У чат» in the menu «Ще» next to «Чат команди» (2026-12-29). Identity, sources, prices, order of fields, saving and modal ownership remain unchanged.'
         },
         requiredNeedles: [
             "function bookingDetailSafeRender(section, booking = {}, renderFn, fallback = '')",

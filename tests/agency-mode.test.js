@@ -158,6 +158,7 @@ test('the client code of an agency does nothing in a venue', () => {
     assert.equal(visits.active(), false);
     assert.equal(visits.value(), null);
     assert.equal(visits.routeHtml(), '');
+    assert.equal(visits.addressHtml({ id: 'BK-2027-0001' }), '');
     assert.equal(visits.missingAddress({ joined: false }), false);
 });
 
@@ -175,4 +176,27 @@ test('an invitation of an agency names no room, no own address and does not ask 
     const venue = load({ CrmCompany });
     assert.match(share(venue, 'У клієнта').shortText, /Кімната: У клієнта\. Адреса: вул\. Вигадана, 1\./);
     assert.match(JSON.stringify(venue.InviteConfig), /Приходьте за 5-10 хвилин/);
+});
+
+test('the line «Адреса» of a booking card: an address as text, a host only from the own day, otherwise no line', async () => {
+    const draw = async answers => {
+        const value = { innerHTML: '' };
+        const row = { dataset: { visitAddress: 'BK-1' }, hidden: true, querySelector: () => value };
+        const asked = [];
+        const self = { CrmOperatingProfile: { kind: 'agency' } };
+        const context = vm.createContext({
+            self, setTimeout, encodeURIComponent, document: { querySelectorAll: () => [row] }, getAuthHeaders: () => ({}),
+            fetch: async url => { asked.push(url); const body = answers.find(([part]) => url.includes(part))?.[1]; return { ok: Boolean(body), status: body ? 200 : 403, json: async () => body || {} }; }
+        });
+        vm.runInContext(read('js/agency-visits.js'), context);
+        assert.match(self.AgencyVisits.addressHtml({ id: 'BK-1', date: '2031-06-14' }), /data-visit-address="BK-1" hidden/);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        return { html: value.innerHTML, hidden: row.hidden, asked };
+    };
+    const manager = await draw([['/booking/BK-1', { visit: { address: 'вул. <b>Тестова</b>, 1' } }]]);
+    assert.equal(manager.hidden, false);
+    assert.match(manager.html, /google\.com\/maps.*вул\. &lt;b&gt;Тестова/);
+    const stops = id => ({ stops: [{ visit: { address: 'вул. Своя, 2' }, programs: [{ id, rootId: id }] }] });
+    assert.match((await draw([['/mine', stops('BK-1')]])).html, /Своя/);
+    assert.deepEqual([(await draw([['/mine', stops('BK-2')]])).hidden, (await draw([])).hidden, (await draw([['/booking/BK-1', { visit: null }]])).hidden], [true, true, true]);
 });

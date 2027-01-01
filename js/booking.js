@@ -18351,6 +18351,7 @@ async function showBookingDetails(bookingId, options = {}) {
             <span class="status-badge status-badge--${booking.status === 'preliminary' ? 'preliminary' : 'confirmed'}">${booking.status === 'preliminary' ? '⏳ Попереднє' : '✅ Підтверджене'}</span>
         </div>
         ${commentDetailHtml}
+        ${bookingDetailSafeRender('visit-address', booking, () => (typeof AgencyVisits === 'undefined' ? '' : AgencyVisits.addressHtml(booking)))}
         ${bookingDetailSafeRender('chat-notes', booking, () => (typeof BookingChatNotes === 'undefined' ? '' : BookingChatNotes.blockHtml(booking)))}
         ${booking.groupName && !(isEducationBooking && (lesson.groupName || booking.groupName)) ? `<div class="booking-detail-row"><span class="label">Група:</span><span class="value">${escapeHtml(booking.groupName)}</span></div>` : ''}
         ${fullBanquetDetailHtml}

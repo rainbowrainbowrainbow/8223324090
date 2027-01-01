@@ -198,6 +198,19 @@ body.agency-mode.timeline-board-day #mainApp .time-mark.end-mark {
     font-size: 12px;
 }
 
+.booking-detail-row[data-visit-address][hidden] {
+    display: none;
+}
+
+.agency-card-address {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-height: 44px;
+    color: inherit;
+    text-decoration: underline;
+}
+
 .agency-phone {
     display: inline-flex;
     align-items: center;

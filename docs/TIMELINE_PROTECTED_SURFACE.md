@@ -64,6 +64,18 @@ Do not update the hash just to make CI green.
 
 ## Approval Log
 
+- 2027-01-01, `AGENCY-CARD-ADDRESS-1`: owner explicitly approved one line in
+  `showBookingDetails(...)`, right after the comment: «Адреса» with a link to
+  a map, only in the agency mode. The content lives in `js/agency-visits.js`,
+  comes from `/api/visits` and is rendered through
+  `bookingDetailSafeRender(...)`: in a venue, without an address or when it
+  does not load, the card is the same as before. It is seen by the same people
+  as on the timeline: who may see customer contacts, and a host in the own
+  party until 7 days after it. Identity fields, detail sources, the order of
+  the other fields, prices, payments, saving and modal ownership are
+  unchanged. Only the `booking-detail-safe-open` hash and approval record
+  change. Rollback: revert this one commit.
+
 - 2027-01-01, `RED-EG-MAPPER-02`: owner explicitly approved one line in
   `mapBookingRow(...)` (protected block `service-booking-row-map`): `price` is
   read as a number. With the whole-hryvnia column nothing changes; a column with

@@ -25,7 +25,8 @@ const EDUCATION_SERIES_ACCEPTANCE = 'tests/integration/education-series.integrat
 const HR_TIME_CORRECTION_BROWSER = 'tests/browser/hr-time-correction-actual-app-browser-smoke.js';
 const MODES = {
     'hr-time-correction-browser': [HR_TIME_CORRECTION_BROWSER],
-    'booking-shift-owner': ['tests/integration/booking-shift-owner-postgres.integration.test.js'],
+    'booking-shift-owner': ['tests/integration/booking-shift-owner-postgres.integration.test.js',
+        'tests/integration/shift-owner-membership-postgres.integration.test.js'],
     'task-outcomes': [
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js'
@@ -203,6 +204,7 @@ const MODES = {
         'tests/integration/booking-task-rules-postgres.integration.test.js',
         'tests/integration/booking-confirmed-tasks.integration.test.js',
         'tests/integration/booking-shift-owner-postgres.integration.test.js',
+        'tests/integration/shift-owner-membership-postgres.integration.test.js',
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js',
         'tests/integration/automatic-task-repairs-postgres.integration.test.js',

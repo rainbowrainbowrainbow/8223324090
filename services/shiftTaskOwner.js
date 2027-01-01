@@ -66,7 +66,22 @@ function workdayMoments(date, now = Date.now()) {
     return day === today ? [now, ...later] : later;
 }
 
-/** Background jobs have no signed-in user; this actor only scopes the lookup to one business. */
+/**
+ * Background jobs have no signed-in user; this actor only scopes the lookup to one business.
+ * The access policy reads the membership from businessMembershipAccess and the SQL scope from
+ * activeBusinessMembership: with only one of them a membership business finds nobody.
+ */
+function systemActorForBusiness(business) {
+    const membership = business?.id ? {
+        businessContext: business.context_key, businessId: Number(business.id), organizationId: Number(business.organization_id)
+    } : null;
+    return {
+        role: 'creator',
+        businessMembershipAccess: { membershipEnabled: business?.access_mode === 'membership', activeMembership: membership },
+        activeBusinessMembership: membership
+    };
+}
+
 async function systemBusinessActor(query, businessContext) {
     const { rows: [business] } = await query.query(
         `SELECT b.id, b.context_key, b.organization_id, b.access_mode
@@ -74,13 +89,7 @@ async function systemBusinessActor(query, businessContext) {
          WHERE b.status = 'active' AND b.context_key = $1`, [businessContext]
     );
     if (!business && businessContext !== DEFAULT_CONTEXT) return null;
-    return {
-        role: 'creator',
-        businessMembershipAccess: { membershipEnabled: business?.access_mode === 'membership' },
-        activeBusinessMembership: business ? {
-            businessContext, businessId: Number(business.id), organizationId: Number(business.organization_id)
-        } : null
-    };
+    return systemActorForBusiness(business);
 }
 
 async function clockedInUserIds(query, userIds, at) {
@@ -191,6 +200,7 @@ module.exports = {
     pickShiftTaskOwner,
     scheduledOwnerIds,
     shiftOwnerFields,
+    systemActorForBusiness,
     systemBusinessActor,
     workdayMoments
 };

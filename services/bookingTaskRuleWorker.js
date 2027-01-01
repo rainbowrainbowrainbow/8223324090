@@ -12,6 +12,7 @@ const { loadRuleBooking, loadCanonicalRuleBooking, evaluateRuleBooking } = requi
 const { trustedQaRegisteredBookingExclusionSql } = require('./trustedQaSchedulerGuard');
 const { findBookingPinataArtwork } = require('./bookingPinataCatalog');
 const { readBookingTaskPilot, pilotAllowsBookingTask } = require('./bookingTaskPilot');
+const { systemActorForBusiness } = require('./shiftTaskOwner');
 const { refreshTaskAuthorAlerts } = require('./taskNotifications');
 const { taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const {
@@ -24,16 +25,6 @@ const DAY_MS = 86_400_000;
 const kyivDay = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit'
 });
-
-function workerActor(registry) {
-    const businessId = Number(registry.id);
-    const organizationId = Number(registry.organization_id);
-    return {
-        role: 'creator',
-        businessMembershipAccess: { membershipEnabled: registry.access_mode === 'membership' },
-        activeBusinessMembership: { businessContext: registry.context_key, businessId, organizationId }
-    };
-}
 
 function taskCopy(rule, booking) {
     const location = booking.room ? ` · ${booking.room}` : '';
@@ -204,7 +195,7 @@ async function reconcileBusiness(db, registry, now) {
     const context = registry.context_key;
     const client = await db.connect();
     const afterCommit = [];
-    const actor = workerActor(registry);
+    const actor = systemActorForBusiness(registry);
     try {
         await client.query('BEGIN');
         const lock = await client.query('SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired', [storeKey(context)]);

@@ -337,9 +337,7 @@ function _checkAutoOpen() {
     // Customer card history links open the canonical booking card; the
     // protected detail contract stays in showBookingDetails(...).
     if (bookingDetailsId) {
-        setTimeout(() => {
-            if (typeof showBookingDetails === 'function') showBookingDetails(bookingDetailsId);
-        }, 800);
+        setTimeout(() => _openLinkedBooking(bookingDetailsId), 800);
         return;
     }
     // Open corresponding panel after full initialization
@@ -356,6 +354,17 @@ function _checkAutoOpen() {
                 break;
         }
     }, 800);
+}
+
+/** On a slow start the timeline may be drawn anew while the card reads its data. That read is dropped, so it starts again. */
+async function _openLinkedBooking(bookingId, attempts = 5) {
+    if (typeof showBookingDetails !== 'function') return;
+    try {
+        await showBookingDetails(bookingId);
+    } catch (error) {
+        if (attempts <= 1 || !isTimelineStaleRequestError(error)) throw error;
+        await _openLinkedBooking(bookingId, attempts - 1);
+    }
 }
 
 function loadPreferences() {

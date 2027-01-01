@@ -185,8 +185,33 @@ test('C-05 timeline deep link only calls showBookingDetails', () => {
     assert.ok(start > 0);
     const snippet = appCode.slice(start, start + 700);
     assert.match(snippet, /url\.searchParams\.delete\('booking'\)/);
-    assert.match(snippet, /showBookingDetails\(bookingDetailsId\)/);
+    assert.match(snippet, /_openLinkedBooking\(bookingDetailsId\)/);
     assert.doesNotMatch(snippet, /bookingDetails'\)\.innerHTML|#bookingDetails/);
+});
+
+test('a link to a booking opens its card also when the timeline is drawn anew meanwhile', async () => {
+    const cut = (source, start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+    const timeline = fs.readFileSync(path.join(root, 'js/timeline.js'), 'utf8');
+    const code = cut(appCode, 'function _checkAutoOpen()', 'function loadPreferences()')
+        + cut(timeline, 'function timelineStaleRequestError(', 'function beginTimelineRenderRequest(');
+    const openLink = async (answers) => {
+        const calls = [];
+        let opening;
+        const context = vm.createContext({ URL, URLSearchParams, history: { replaceState() {} },
+            window: { location: { search: '?open=booking-details&booking=BK-1', href: 'https://crm.test/?open=booking-details&booking=BK-1' } },
+            setTimeout: callback => { opening = callback(); },
+            async showBookingDetails(id) { calls.push(id); const answer = answers(calls.length); if (answer) throw context[answer](); return true; },
+            offline: () => new Error('offline'), stale: () => context.timelineStaleRequestError({}) });
+        vm.runInContext(code, context);
+        context._checkAutoOpen();
+        const error = await Promise.resolve(opening).then(() => null, reason => reason);
+        return { calls, error };
+    };
+    const slow = await openLink(call => call < 3 && 'stale');
+    assert.deepEqual(slow.calls, ['BK-1', 'BK-1', 'BK-1']);
+    assert.equal(slow.error, null);
+    assert.equal((await openLink(() => 'offline')).calls.length, 1, 'another failure is not repeated');
+    assert.equal((await openLink(() => 'stale')).calls.length, 5, 'it does not go on for ever');
 });
 
 test('C-04 nearest celebration block shows only a planned booking', t => {

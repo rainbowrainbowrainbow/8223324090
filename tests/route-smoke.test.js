@@ -7063,7 +7063,7 @@ describe('route-level API safety smoke', () => {
         });
         assert.equal(accountantFinance.data.data.meta.partial, false);
         const bookingAggregates = queries.filter(q => /FROM bookings b WHERE/.test(q.text));
-        assert.equal(bookingAggregates.length, 2);
+        assert.equal(bookingAggregates.length, 3, 'the day total, the number of bookings and the day by the clock');
         assert.ok(bookingAggregates.every(q => q.text.includes(FINANCE_QA_BOOKING_FILTER)));
     });
 

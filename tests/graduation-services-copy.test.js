@@ -94,6 +94,37 @@ test('a hidden service leaves the catalogue but not the quote on the screen, and
     assert.equal(page.$('.grad-hidden-services'), null);
 });
 
+test('a saved quote keeps its minutes when the catalogue gets new ones, in the same tab and after it is opened again', async t => {
+    const service = (id, name, durationMin) => ({ id, name, category: 'show', priceType: 'fixed', pricePerChild: 250, durationMin, isActive: true });
+    const catalogue = [service(1, 'Шоу', 30), service(2, 'Анімація', 0)];
+    const page = closing(t, await copyPage(catalogue));
+    page.w.GradPage.toggleService(1);
+    page.w.GradPage.toggleService(2);
+    await page.w.GradPage.saveQuote();
+    await page.settle();
+    assert.deepEqual(page.last('POST', /quotes/).body.selectedServices.map(item => item.savedMinutes), [30, 0]);
+    const end = page.$('.grad-timeline').textContent;
+    page.formValues = { durationMin: '90' };
+    await page.w.GradPage.editService(2);
+    await page.w.GradPage.editService(1);
+    await page.settle();
+    assert.deepEqual(catalogue.map(svc => svc.durationMin), [90, 90]);
+    assert.equal(page.$('.grad-timeline').textContent, end);
+    assert.ok(page.button('Усе збережено'), 'the quote is not changed by the catalogue');
+    const again = closing(t, await openPage({ catalogue, quotes: [...page.saved.values()], beforeStart: other => { other.w.CrmCompany = { separateCopy: true }; } }));
+    await again.w.GradPage.loadQuote([...page.saved.keys()][0]);
+    await again.settle();
+    assert.equal(again.$('.grad-timeline').textContent, end);
+    assert.ok(again.button('Усе збережено'));
+});
+
+test('the first business sends its quotes as before', async t => {
+    const page = closing(t, await openPage());
+    page.w.GradPage.toggleService(3);
+    await page.w.GradPage.saveQuote();
+    assert.ok(page.last('POST', /quotes/).body.selectedServices.every(item => !('savedMinutes' in item)));
+});
+
 test('a refused or unanswered service is said and never shown as saved', async t => {
     const page = closing(t, await copyPage([]));
     page.formValues = { name: 'Шоу', pricePerChild: '250' };

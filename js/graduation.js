@@ -344,7 +344,9 @@
     function quotedServices() {
         return chosenServices().map(svc => {
             const agreed = agreedItems.get(svc.id);
-            return { ...agreed, serviceId: svc.id, name: agreed?.name || svc.name, price: quotePrice(svc) };
+            const item = { ...agreed, serviceId: svc.id, name: agreed?.name || svc.name, price: quotePrice(svc) };
+            // A separate copy changes its catalogue on the screen, so a quote keeps the length it was agreed with.
+            return window.CrmCompany?.separateCopy === true ? { ...item, savedMinutes: serviceMinutes(svc) } : item;
         });
     }
 
@@ -2942,6 +2944,7 @@
         for (const item of content.selectedServices) {
             agreedPrices.set(item.serviceId, item.price);
             agreedItems.set(item.serviceId, item);
+            if (Number.isInteger(item.savedMinutes)) agreedMinutes.set(item.serviceId, item.savedMinutes);
         }
     }
 
@@ -2990,6 +2993,7 @@
             selectedServiceIds.add(id);
             if (price !== undefined && price !== null) agreedPrices.set(id, Number(price));
             if (item && typeof item === 'object') agreedItems.set(id, item);
+            if (Number.isInteger(item?.savedMinutes)) agreedMinutes.set(id, item.savedMinutes);
         }
         for (const item of quote.serviceTiming || []) {
             const minutes = Number(item?.durationMin) || eventLength(item?.startTime, item?.endTime);

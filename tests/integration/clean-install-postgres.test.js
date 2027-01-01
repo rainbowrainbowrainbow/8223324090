@@ -345,12 +345,41 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
             const printed = async () => (await call('GET', `/graduation/quotes/${quoted.data.id}/proposal`)).data;
             const agreed = await quoteNow();
             assert.match(await printed(), /Copy show[\s\S]*Bubbles and light/);
-            assert.equal((await call('PUT', service, { name: 'Renamed show', pricePerChild: 900 })).status, 200);
+            assert.equal((await call('PUT', service, { name: 'Renamed show', pricePerChild: 900, durationMin: 200 })).status, 200);
             assert.equal((await call('PUT', service, { isActive: false })).status, 200);
             assert.deepEqual((await call('GET', '/graduation/services')).data.map(item => item.name), ['Copy game']);
             assert.deepEqual(await quoteNow(), agreed);
             assert.match(await printed(), /Copy show/);
             assert.doesNotMatch(await printed(), /Renamed show|9[\s\u00a0]?000/);
+
+            // A hidden service does not get into a quote, but the quote that has it can still be saved.
+            const hiddenItem = { serviceId: added.data.id, name: 'Copy show', price: 250.5 };
+            const gameItem = { serviceId: game.data.id, name: 'Copy game', price: 0 };
+            const quotes = async () => (await clean.query('SELECT COUNT(*)::int AS n FROM graduation_quotes')).rows[0].n;
+            const made = (items, fields = {}) => call('POST', '/graduation/quotes', { kidsCount: 10, selectedServices: items, totalPerChild: 0, totalAll: 0, ...fields });
+            const countBefore = await quotes();
+            const refused = await made([gameItem, hiddenItem]);
+            assert.deepEqual([refused.status, refused.data.code], [409, 'graduation_service_hidden']);
+            assert.match(refused.data.error, /«Renamed show»/);
+            assert.equal(await quotes(), countBefore);
+            const dated = await made([gameItem], { eventDate: '2027-05-28', eventStartTime: '10:00' });
+            assert.equal(dated.status, 201);
+            const save = async (id, items) => {
+                const { data: { updatedAt } } = await call('GET', `/graduation/quotes/${id}`);
+                return call('PUT', `/graduation/quotes/${id}`, { updatedAt, kidsCount: 12, discountPercent: 0, packageId: null, selectedServices: items, totalPerChild: 0, totalAll: 0 });
+            };
+            assert.equal((await save(dated.data.id, [gameItem, hiddenItem])).data.code, 'graduation_service_hidden');
+            const kept = await save(quoted.data.id, [hiddenItem, gameItem]);
+            assert.equal(kept.status, 200, JSON.stringify(kept.data));
+            assert.deepEqual(kept.data.selectedServices.map(item => item.savedMinutes), [30, 0], 'the length of the first save stays');
+
+            // The service had no length when the quote was saved: a later one changes neither the print nor the programme.
+            const secondPrint = async () => (await call('GET', `/graduation/quotes/${dated.data.id}/proposal`)).data;
+            const printBefore = await secondPrint();
+            assert.equal((await call('PUT', `/graduation/services/${game.data.id}`, { durationMin: 90 })).status, 200);
+            assert.equal(await secondPrint(), printBefore);
+            const fresh = await made([gameItem]);
+            assert.equal(fresh.data.selectedServices[0].savedMinutes, 90, 'a new quote takes the new length');
 
             await clean.query("INSERT INTO organizations (slug, name) VALUES ('second', 'Second')");
             assert.equal((await call('GET', '/hr/kpi')).data.code, 'staff_not_migrated');

@@ -276,7 +276,8 @@ async function hydrateSelectedServices(query, selectedServices, packageId = null
             serviceId: row.id,
             name: row.name,
             sortOrder: row.sort_order,
-            durationMin: row.duration_min,
+            // Quotes of a buyer's separate copy keep the length of that day; the quotes of the first business never have it.
+            durationMin: item.savedMinutes ?? row.duration_min,
             category: row.category,
             timelineVisible: row.timeline_visible !== false,
             operationKind: row.operation_kind || null

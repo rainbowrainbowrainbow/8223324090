@@ -834,6 +834,37 @@ async function requireGraduationServiceReferences(selectedServices, businessCont
     return false;
 }
 
+/**
+ * The services of a quote as a buyer's separate copy saves them. A hidden service is refused unless the saved quote already has it.
+ * `savedMinutes` is the length the service had then: a later change of the catalogue does not move an agreed programme.
+ * The first business keeps its quotes as they are sent.
+ */
+async function servicesForSavedQuote(client, sent, saved, businessContext) {
+    if (!isSeparateCopy() || !Array.isArray(sent)) return sent;
+    const idOf = item => Number(item?.serviceId ?? item?.service_id ?? item?.id ?? item);
+    const { rows } = await client.query(
+        `SELECT id, name, duration_min, is_active FROM graduation_services
+         WHERE id = ANY($1::int[]) AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+         FOR SHARE`,
+        [graduationServiceIdsFromPayload(sent), businessContext]
+    );
+    const before = new Map((Array.isArray(saved) ? saved : []).map(item => [idOf(item), item]));
+    const hidden = rows.filter(row => row.is_active === false && !before.has(row.id));
+    if (hidden.length) {
+        const names = hidden.map(row => `«${row.name}»`).join(', ');
+        throw new GraduationRefusal(409, 'graduation_service_hidden', hidden.length === 1
+            ? `Послугу ${names} сховано з каталогу. Приберіть її з кошика й збережіть ще раз.`
+            : `Послуги ${names} сховано з каталогу. Приберіть їх із кошика й збережіть ще раз.`, { serviceIds: hidden.map(row => row.id) });
+    }
+    const catalogue = new Map(rows.map(row => [row.id, row]));
+    return sent.map(item => {
+        const id = idOf(item);
+        const savedMinutes = [item?.savedMinutes, before.get(id)?.savedMinutes, catalogue.get(id)?.duration_min]
+            .find(value => Number.isInteger(value) && value >= 0 && value <= 1440) ?? 0;
+        return { ...(item && typeof item === 'object' ? item : { serviceId: id }), savedMinutes };
+    });
+}
+
 /** Only an active card of this business can be linked; an archived one is never picked up again. */
 async function loadActiveGraduationCustomer(db, customerId, businessContext) {
     if (!isRowId(customerId)) return null;
@@ -1318,6 +1349,7 @@ async function createGraduationQuote(client, body, receipt, user, businessContex
         if (!quote) throw new GraduationRefusal(409, 'graduation_quote_not_found', 'Цей кошик уже вилучено. Створіть новий.');
         return { quote, pack: await loadQuoteChildPack(client, quote, businessContext), replayed: true };
     }
+    const selectedServices = await servicesForSavedQuote(client, body.selectedServices || [], [], businessContext);
     const quoteNumber = await nextGraduationQuoteNumber(client, businessContext);
     const result = await client.query(
         `INSERT INTO graduation_quotes
@@ -1327,7 +1359,7 @@ async function createGraduationQuote(client, body, receipt, user, businessContex
              event_time_mode, service_timing, business_context)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
         [quoteNumber, body.customerId || null, body.kidsCount, body.discountPercent || 0,
-         JSON.stringify(body.selectedServices || []), body.packageId || null,
+         JSON.stringify(selectedServices), body.packageId || null,
          body.totalPerChild || 0, body.totalAll || 0, body.totalCost || 0, body.totalProfit || 0,
          body.profitMargin || 0, body.notes || null, user.username, body.eventDate || null,
          body.eventStartTime || null, body.eventEndTime || null,
@@ -1446,7 +1478,9 @@ async function saveOpenedGraduationQuote(client, id, body, user, businessContext
     const booking = (await loadQuoteBookings(client, [quote], businessContext)).get(quote.booking_id);
     if (isActiveQuoteBooking(booking)) throw quoteAlreadyBooked(booking);
     assertQuoteVersion(quote, body.updatedAt);
-    const update = buildGraduationQuoteUpdate(body, id, businessContext);
+    const input = Array.isArray(body.selectedServices)
+        ? { ...body, selectedServices: await servicesForSavedQuote(client, body.selectedServices, quote.selected_services, businessContext) } : body;
+    const update = buildGraduationQuoteUpdate(input, id, businessContext);
     const saved = (await client.query(update.query, update.values)).rows[0];
     if (!changesQuotePack(body)) return { saved, pack: await loadQuoteChildPack(client, saved, businessContext) };
     const pack = await ensureQuoteChildPack(client, saved, body, user.username, businessContext);
@@ -2583,7 +2617,7 @@ async function loadGraduationProposal(db, q, businessContext) {
     const positions = selected.map(item => {
         const known = catalogue.get(idOf(item));
         const time = timing.get(idOf(item));
-        const minutes = Number(time?.durationMin ?? item.durationMin ?? known?.duration_min) || 0;
+        const minutes = Number(time?.durationMin ?? item.savedMinutes ?? item.durationMin ?? known?.duration_min) || 0;
         return {
             name: item.name || known?.name || 'Послуга',
             description: known?.description || '',

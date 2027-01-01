@@ -1259,6 +1259,7 @@ function createBookingDrawerSummaryHarness(options = {}) {
         formatBookingPackageEntryAmount: entry => `${Number(entry?.subtotal || 0)} грн`,
         bookingMenuHiddenSum: () => '',
         bookingRentalHiddenSum: () => '',
+        bookingPinataPriceHidden: () => false,
         formatBookingMenuPositionMoney: (item, key = 'subtotal') => `${Number(item?.[key] || 0)} грн`,
         formatBookingMenuPositionQuantity: item => `${item.quantity} portions`,
         getSelectedActivityScheduleRows: () => options.scheduleRows || [
@@ -6535,6 +6536,7 @@ test('per-child amounts follow a workshop in either position and never truncate 
     context.formatPrice = String;
     context.getPinataModeValue = () => 'none';
     context.isPinataProgram = () => false;
+    context.bookingPinataPriceHidden = () => false;
     const source = read('js', 'booking.js');
     vm.runInContext(['syncBookingParticipantFields', 'validBookingChildCount', 'bookingActivityBasePriceValue',
         'bookingActivityPriceValue', 'bookingActivityPriceLabel', 'getProgramBasePrice', 'resetBookingTshirtSizes']

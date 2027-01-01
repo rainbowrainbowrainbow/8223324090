@@ -92,9 +92,13 @@ async function run() {
         }
     };
 
-    /** The sums of the form's summary: none may be a zero or a price of the catalogue in the place of a hidden one. */
-    const HIDDEN = ['приховано', 'приховано'];
-    const summarySums = async page => (await page.locator('#bookingPackageSummary strong').allInnerTexts()).map(text => text.trim()).filter(text => /₴|приховано/.test(text));
+    /** The sums of the form's summary: «приховано» in their places and no other sum. */
+    const HIDDEN = { rental: Array(2).fill('приховано'), pinata: Array(3).fill('приховано') };
+    async function summarySums(page) {
+        const summary = page.locator('#bookingPackageSummary');
+        assert.doesNotMatch(await summary.innerText(), /₴/);
+        return (await summary.locator('strong').allInnerTexts()).map(text => text.trim()).filter(text => text === 'приховано');
+    }
     const card = page => page.locator('#bookingModal');
     const panel = page => page.locator('#bookingPanel');
     async function openCard(page, { date, id }, view = 'rooms') {
@@ -134,6 +138,10 @@ async function run() {
             const booking = await make.kitchen();
             const before = await sums(booking.id);
             await openForm(page, booking);
+            const summary = page.locator('#bookingPackageSummary');
+            await summary.getByText('Завдаток приховано').waitFor();
+            assert.doesNotMatch(await summary.innerText(), /Завдаток не вказано/);
+            await page.shot(`${role}-deposit`, summary.getByText('Завдаток приховано'));
             await type(page, '#bookingNotes', NOTE);
             await save(page);
             assert.deepEqual(await sums(booking.id), before);
@@ -146,7 +154,7 @@ async function run() {
             const price = page.locator('#bookingRentalPrice');
             assert.deepEqual([await price.isDisabled(), await price.inputValue(), await price.getAttribute('placeholder')], [true, '', 'приховано']);
             await page.shot(`${role}-rental`, price);
-            assert.deepEqual(await summarySums(page), HIDDEN);
+            assert.deepEqual(await summarySums(page), HIDDEN.rental);
             await page.shot(`${role}-rental-summary`, page.locator('#bookingPackageSummary'));
             await type(page, '#bookingNotes', NOTE);
             await save(page);
@@ -160,7 +168,7 @@ async function run() {
             const price = page.locator('#clientPinataServicePrice, [data-activity-pinata-field="clientPinataServicePrice"]').filter({ visible: true }).first();
             assert.deepEqual([await price.isDisabled(), await price.inputValue(), await price.getAttribute('placeholder')], [true, '', 'приховано']);
             await page.shot(`${role}-pinata`, price);
-            assert.deepEqual(await summarySums(page), HIDDEN);
+            assert.deepEqual(await summarySums(page), HIDDEN.pinata);
             await page.shot(`${role}-pinata-summary`, page.locator('#bookingPackageSummary'));
             await type(page, '#bookingNotes', NOTE);
             await save(page);

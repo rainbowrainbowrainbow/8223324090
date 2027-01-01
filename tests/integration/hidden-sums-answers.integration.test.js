@@ -62,6 +62,32 @@ test('a person who may not see sums gets none from any answer about a booking', 
         await t.test(`${role}: closing an actual menu`, async () => {
             none(await api('POST', `/api/bookings/${open.kitchen}/menu-workflow/finalize`, { actualMenuPositions: KITCHEN.menuPositions }));
         });
+        await t.test(`${role}: a refusal shows the booking in the way without its sums`, async () => {
+            const refused = async (code, ...request) => {
+                const answer = await api(...request);
+                assert.equal(answer.status, 409, JSON.stringify(answer.data));
+                if (code) assert.equal(answer.data.code, code);
+                assert.deepEqual(sumsOf(answer.data), []);
+                assert.doesNotMatch(JSON.stringify(answer.data), /\d\s*(грн|₴)/);
+                return answer.data;
+            };
+            const old = await refused(null, 'PUT', `/api/bookings/${alone}`, { notes: 'x', updatedAt: '2026-01-01T00:00:00.000Z' });
+            assert.deepEqual([old.currentData?.id, old.currentData?.time, Boolean(old.currentData?.updatedAt)], [alone, '12:00', true], JSON.stringify(old));
+            if (role !== 'admin') return;
+            const { group } = await banquetOf(ids.programme);
+            const blocked = await refused('BANQUET_CANCELLATION_BLOCKED', 'POST', `/api/banquets/${group.id}/cancel`, {});
+            assert.ok(blocked.details.primaryBooking.id, JSON.stringify(blocked));
+        });
+        await t.test(`${role}: the customer card shows a menu without its prices`, async () => {
+            await app.db.query("UPDATE bookings SET banquet_menu = 'Піца × 2 × 420 грн' WHERE id = $1", [ids.kitchen]);
+            const { rows: [{ customer_id: customerId }] } = await app.db.query('SELECT customer_id FROM bookings WHERE id = $1', [ids.kitchen]);
+            await app.db.query("UPDATE businesses SET access_mode = 'compatibility' WHERE id = $1", [app.park.id]);
+            const answer = await api('GET', `/api/customers/${customerId}`);
+            await app.db.query("UPDATE businesses SET access_mode = 'membership' WHERE id = $1", [app.park.id]);
+            assert.equal(answer.status, 200, JSON.stringify(answer.data));
+            assert.match(JSON.stringify(answer.data.bookings), /Піца × /);
+            assert.deepEqual([sumsOf(answer.data.bookings), /420/.test(JSON.stringify(answer.data.bookings))], [[], false]);
+        });
         await t.test(`${role}: the count of tickets is still given to repeat the request with it`, async () => {
             const day = await freshDay();
             const quote = ok(await api('POST', '/api/bookings/ticket-quote', { date: day.date, businessContext: CONTEXT, banquetGuests: 5, banquetAdults: 2, ticketQuantities: [] })).quote;

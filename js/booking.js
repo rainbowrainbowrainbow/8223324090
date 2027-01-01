@@ -6924,7 +6924,17 @@ function bookingPreorderStatusFromFormData(formData = {}) {
             missingDepositAmount = bookingPreorderMoney(Math.max(0, depositRule.amount - currentDepositAmount));
             depositStatus = missingDepositAmount > 0 ? 'below_recommended' : 'sufficient';
         }
-        if (depositStatus === 'missing') {
+        // A saved deposit is not shown to this person, so the form cannot say that there is none.
+        if (depositStatus === 'missing' && BookingDrawerState.depositHydration?.status === 'restricted' && AppState.editingBookingId) {
+            depositStatus = 'sum_hidden';
+            missingDepositAmount = null;
+        }
+        if (depositStatus === 'sum_hidden') {
+            depositWarnings.push({
+                code: 'banquet_deposit_hidden',
+                message: 'Завдаток приховано. Чи його внесено, уточніть у менеджера.'
+            });
+        } else if (depositStatus === 'missing') {
             depositWarnings.push({
                 code: 'banquet_deposit_missing',
                 message: `Завдаток не вказано. Рекомендований завдаток — ${bookingPreorderFormatMoney(depositRule.amount)}. Збереження не блокується.`
@@ -7326,7 +7336,8 @@ function bookingSummaryPinataDetails(program = {}) {
         rows.push('Клієнтська піньята');
         const design = bookingSummaryPinataDesignLabel(draft.pinataNumber);
         if (design) rows.push(design);
-        if (draft.clientPinataServicePrice) rows.push(`Послуга: ${formatPrice(draft.clientPinataServicePrice)}`);
+        if (bookingPinataPriceHidden(program)) rows.push(`Послуга: ${hiddenSumLabel(undefined)}`);
+        else if (draft.clientPinataServicePrice) rows.push(`Послуга: ${formatPrice(draft.clientPinataServicePrice)}`);
         if (draft.clientPinataServiceNote) rows.push(draft.clientPinataServiceNote);
         return rows;
     }
@@ -10970,7 +10981,7 @@ function bookingPinataPriceHidden(program) {
 
 function bookingActivityPriceLabel(program) {
     if (!program) return '—';
-    if (typeof bookingPinataPriceHidden === 'function' && bookingPinataPriceHidden(program)) return hiddenSumLabel(undefined);
+    if (bookingPinataPriceHidden(program)) return hiddenSumLabel(undefined);
     const price = bookingActivityPriceValue(program);
     if (program.perChild && !price) {
         return `${formatPrice(program.price || 0)}/дит`;

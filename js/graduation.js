@@ -149,9 +149,9 @@
                 return activeProfile.label || activeProfile.shortLabel || normalized;
             }
             const catalogEntry = api?.contexts?.[normalized];
-            return catalogEntry?.label || catalogEntry?.shortLabel || normalized || 'Парк Закревського';
+            return catalogEntry?.label || catalogEntry?.shortLabel || normalized || window.CrmCompany?.name || 'Компанія';
         } catch (err) {
-            return businessContext === GRADUATION_DEFAULT_BUSINESS_CONTEXT ? 'Парк Закревського' : businessContext;
+            return businessContext === GRADUATION_DEFAULT_BUSINESS_CONTEXT ? window.CrmCompany?.name || 'Компанія' : businessContext;
         }
     }
 

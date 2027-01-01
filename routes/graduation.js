@@ -79,6 +79,8 @@ const {
 } = require('../services/businessContext');
 const { syncBookingFinanceInTransaction } = require('../services/bookingFinanceSync');
 const { userBusinessModuleState, userBusinessRegistryEntry } = require('../services/businessModuleRegistry');
+const { companyTexts } = require('../services/companyCard');
+const { isSeparateCopy } = require('../services/separateCopy');
 
 const log = createLogger('Graduation');
 const requireGraduationRevenue = requireAction('view_revenue');
@@ -194,8 +196,25 @@ function graduationBusinessCatalogEntry(businessContext = DEFAULT_BUSINESS_CONTE
     };
 }
 
+/** A buyer's separate copy prints its own company card. Empty fields are left out. */
+function separateCopyPresentation() {
+    const { name, address, phone, website } = companyTexts();
+    const contacts = [phone && `📞 ${phone}`, address && `📍 ${address}`, website && `🌐 ${website}`].filter(Boolean);
+    return {
+        businessLabel: name,
+        proposalTitle: `Випускний — ${name}`,
+        proposalFooter: [name, address, phone].filter(Boolean).join(' · '),
+        catalogTitle: `Випускні 2026 — ${name}`,
+        coverSubtitle: name,
+        catalogFooterBrand: name,
+        catalogFooterContact: [address, phone].filter(Boolean).join(' · '),
+        coverContactLines: contacts.length ? contacts : [name]
+    };
+}
+
 function graduationBusinessPresentation(businessContext = DEFAULT_BUSINESS_CONTEXT, user = null) {
     const entry = graduationBusinessCatalogEntry(businessContext, user);
+    if (entry.key === DEFAULT_BUSINESS_CONTEXT && isSeparateCopy()) return separateCopyPresentation();
     if (entry.key === DEFAULT_BUSINESS_CONTEXT && !entry.registered) return { ...GRADUATION_DEFAULT_PRESENTATION };
     const businessLabel = entry.label || entry.shortLabel || entry.key;
     return {

@@ -240,3 +240,40 @@ it('never prints the number of a quote and counts in Ukrainian', () => {
         assert.doesNotMatch(table, /girl|manual|draft/);
     }
 });
+
+// A buyer's separate copy (services/separateCopy.js): nothing of the first company on diplomas and offers.
+it('a separate copy prints its own sign and contacts, the first company keeps its own', async t => {
+    const card = require('../services/companyCard');
+    const { setSeparateCopy } = require('../services/separateCopy');
+    const { graduationBusinessPresentation } = require('../routes/graduation').__test;
+    const PNG = `data:image/png;base64,${require('fs').readFileSync(require('path').join(__dirname, '../images/brand/genix-chat-192.png')).toString('base64')}`;
+    const rows = new Map();
+    const db = { query: async (sql, params) => {
+        if (/^SELECT key, value/.test(sql)) return { rows: params[0].filter(key => rows.has(key)).map(key => ({ key, value: rows.get(key) })) };
+        for (let i = 0; i < params.length; i += 2) rows.set(params[i], params[i + 1]);
+        return { rows: [] };
+    } };
+    t.after(async () => { setSeparateCopy(false); rows.clear(); await card.loadCompanyCard(db); });
+    const child = normalizeChildInput({ fullName: 'Вигадана Дитина', gender: 'neutral' });
+    const html = () => buildDiplomaDocument([child], null, {});
+    const images = async () => (await buildDiplomaPdfBuffer([child], null, {})).toString('latin1').match(/\/Subtype \/Image/g).length;
+
+    await card.loadCompanyCard(db);
+    assert.match(html(), /<img class="diploma-park-logo" src="\/images\/park-logo\.png" alt="Парк Закревського періоду">/);
+    assert.equal(graduationBusinessPresentation('event_genix').catalogFooterContact, 'Київ, вул. Закревського 61/2 · 0800 75 35 53');
+    const withParkSign = await images();
+
+    setSeparateCopy(true);
+    await card.saveCompanyCard(db, { name: 'Парк <Джунглі>', address: '', phone: '', website: '', email: '', clarityId: '' });
+    assert.doesNotMatch(html(), /<img class="diploma-park-logo"|Закревськ/);
+    assert.ok(await images() < withParkSign, 'no sign at all without an own one');
+    assert.deepEqual(graduationBusinessPresentation('event_genix').coverContactLines, ['Парк <Джунглі>']);
+
+    await card.saveCompanyCard(db, { name: 'Парк <Джунглі>', address: 'вул. Прикладна 1', phone: '000 111', website: '', email: '', clarityId: '', logo: PNG });
+    assert.ok(html().includes(`src="${PNG}" alt="Парк &lt;Джунглі&gt;"`));
+    assert.ok(await images() >= withParkSign - 1);
+    const offer = graduationBusinessPresentation('event_genix');
+    assert.equal(offer.catalogFooterContact, 'вул. Прикладна 1 · 000 111');
+    assert.deepEqual(offer.coverContactLines, ['📞 000 111', '📍 вул. Прикладна 1']);
+    assert.doesNotMatch(JSON.stringify(offer), /Закревськ|zakrevsk|344-37/);
+});

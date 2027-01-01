@@ -1,6 +1,8 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { companyCard, companyLogoBytes, companyTexts } = require('./companyCard');
+const { isSeparateCopy } = require('./separateCopy');
 
 const VALID_GENDERS = new Set(['boy', 'girl', 'neutral', 'unspecified']);
 const VALID_GENDER_SOURCES = new Set(['manual', 'suggested', 'imported', 'unknown']);
@@ -440,6 +442,21 @@ function diplomaBandsCss() {
     ).join('\n');
 }
 
+// A buyer's separate copy prints the sign of its own company card, or none, instead of the first company's.
+function usesOwnSign(layout) {
+    return isSeparateCopy() && (layout.sealLogoUrl || DEFAULT_DIPLOMA_TEMPLATE.layout.sealLogoUrl) === DEFAULT_DIPLOMA_TEMPLATE.layout.sealLogoUrl;
+}
+
+function diplomaSignHtml(layout) {
+    if (!usesOwnSign(layout)) {
+        const url = layout.sealLogoUrl || DEFAULT_DIPLOMA_TEMPLATE.layout.sealLogoUrl;
+        const alt = isSeparateCopy() ? companyTexts().name : 'Парк Закревського періоду';
+        return `<img class="diploma-park-logo" src="${escHtml(url)}" alt="${escHtml(alt)}">`;
+    }
+    if (!companyLogoBytes()) return '';
+    return `<img class="diploma-park-logo" style="border-radius:0" src="${escHtml(companyCard().logoData)}" alt="${escHtml(companyTexts().name)}">`;
+}
+
 function buildDiplomaPage(child, template = DEFAULT_DIPLOMA_TEMPLATE, quote = {}) {
     template = template || DEFAULT_DIPLOMA_TEMPLATE;
     const palette = { ...DEFAULT_DIPLOMA_TEMPLATE.palette, ...(template.palette || {}) };
@@ -457,7 +474,6 @@ function buildDiplomaPage(child, template = DEFAULT_DIPLOMA_TEMPLATE, quote = {}
     const descriptionClass = descriptionLength > 170 ? ' is-very-long' : (descriptionLength > 115 ? ' is-long' : '');
     const wishClass = wishLength > 155 ? ' is-very-long' : (wishLength > 105 ? ' is-long' : '');
     const densityClass = descriptionLength + wishLength > 280 ? ' is-copy-dense' : '';
-    const sealLogoUrl = layout.sealLogoUrl || DEFAULT_DIPLOMA_TEMPLATE.layout.sealLogoUrl;
     const backgroundImageUrl = layout.backgroundImageUrl || DEFAULT_DIPLOMA_TEMPLATE.layout.backgroundImageUrl;
     const issueDate = diplomaYear(quote);
     const signature = String(template.principalRole || '').trim();
@@ -473,7 +489,7 @@ function buildDiplomaPage(child, template = DEFAULT_DIPLOMA_TEMPLATE, quote = {}
         <div class="diploma-text diploma-date">${escHtml(issueDate)}</div>
         ${signature ? `<div class="diploma-text diploma-signature">${escHtml(signature)}</div>` : ''}
         ${classLine}
-        <img class="diploma-park-logo" src="${escHtml(sealLogoUrl)}" alt="Парк Закревського періоду">
+        ${diplomaSignHtml(layout)}
     </div>
 </section>`;
 }
@@ -765,7 +781,15 @@ function drawDiplomaPdfPage(doc, child, template = DEFAULT_DIPLOMA_TEMPLATE, quo
         });
     }
 
-    if (logoPath && fs.existsSync(logoPath)) {
+    if (usesOwnSign(layout)) {
+        const size = A4_PORTRAIT.width * 0.118;
+        const sign = companyLogoBytes();
+        if (sign) {
+            try {
+                doc.image(sign, (A4_PORTRAIT.width - size) / 2, A4_PORTRAIT.height * 0.831, { fit: [size, size], align: 'center', valign: 'center' });
+            } catch { /* A broken picture must not stop the diplomas. */ }
+        }
+    } else if (logoPath && fs.existsSync(logoPath)) {
         const logoWidth = A4_PORTRAIT.width * 0.118;
         doc.image(logoPath, (A4_PORTRAIT.width - logoWidth) / 2, A4_PORTRAIT.height * 0.831, {
             width: logoWidth,

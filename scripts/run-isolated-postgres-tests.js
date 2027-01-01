@@ -31,6 +31,7 @@ const MODES = {
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js'
     ],
+    'staff-pay-visibility': ['tests/integration/staff-pay-visibility.integration.test.js'],
     'task-created-once': ['tests/integration/task-created-once.integration.test.js'],
     'automatic-task-repairs': ['tests/integration/automatic-task-repairs-postgres.integration.test.js'],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
@@ -255,6 +256,7 @@ const MODES = {
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js',
         'tests/integration/task-created-once.integration.test.js',
+        'tests/integration/staff-pay-visibility.integration.test.js',
         // A saved banquet shares this CI step: the banquet-save mode is not run in CI.
         'tests/integration/banquet-save-keeps-parts.integration.test.js',
         'tests/integration/agreed-price.integration.test.js',

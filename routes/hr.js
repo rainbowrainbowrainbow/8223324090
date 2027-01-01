@@ -322,6 +322,7 @@ const {
 } = require('../services/hrStaffResources');
 // Inline legacy sites reuse the same granular contract after the router-level check.
 const requireHrManage = (req, res, next) => req.hrCapability ? next() : requireHrCapabilityContract(req, res, next);
+const { stripStaffPayFields, shapeStaffPayFields } = require('../services/staffPayFieldAccess');
 const requirePayrollView = requireAction('hr.payroll.view');
 const requirePayrollAccrual = requireAction('manage_payroll_accrual');
 const requirePayrollApproval = requireAction('approve_payroll_installment');
@@ -536,25 +537,15 @@ function stripHrBlacklistFields(value) {
         .map(([key, nested]) => [key, stripHrBlacklistFields(nested)]));
 }
 
-const HR_PAYROLL_RESPONSE_FIELDS = new Set([
-    'outstanding_payroll_installment_amount',
-    'hourly_rate', 'hourlyRate', 'rate_unit', 'rateUnit', 'estimated_salary', 'estimatedSalary',
-    'salary', 'base_salary', 'baseSalary', 'total_salary', 'totalSalary',
-    'profession_rates', 'professionRates', 'profession_rate_summary', 'professionRateSummary',
-    'compensation_snapshot', 'compensationSnapshot', 'conditions',
-    'allocation_issues', 'allocationIssues', 'reconciliation', 'totalFOP', 'zrs', 'zrsAmount'
-]);
+// Pay fields live in services/staffPayFieldAccess.js; HR also hides its payroll reconciliation notes.
+const HR_RECONCILIATION_FIELDS = new Set(['allocation_issues', 'allocationIssues', 'reconciliation']);
 
 function stripHrPayrollFields(value) {
-    if (Array.isArray(value)) return value.map(stripHrPayrollFields);
-    if (!value || typeof value !== 'object' || value instanceof Date) return value;
-    return Object.fromEntries(Object.entries(value)
-        .filter(([key]) => !HR_PAYROLL_RESPONSE_FIELDS.has(key))
-        .map(([key, nested]) => [key, stripHrPayrollFields(nested)]));
+    return stripStaffPayFields(value, HR_RECONCILIATION_FIELDS);
 }
 
 function shapeHrPayrollFields(value, user) {
-    return canUseAction(user, 'hr.payroll.view') ? value : stripHrPayrollFields(value);
+    return shapeStaffPayFields(value, user, HR_RECONCILIATION_FIELDS);
 }
 
 const HR_SCHEDULE_STAFF_FIELDS = new Set([

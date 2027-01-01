@@ -30,7 +30,7 @@ test('the evening shift keeps its list after midnight, in winter and in summer',
 });
 
 test('the list stays off until a manager turns it on, and the closing tab starts hidden', () => {
-    const migration = read('db/migrations/541_shift_closing.sql');
+    const migration = read('db/migrations/543_shift_closing.sql');
     assert.match(migration, /enabled boolean NOT NULL DEFAULT false/);
     assert.doesNotMatch(migration, /INSERT INTO|UPDATE\s+\w+\s+SET|DELETE FROM/i);
     assert.match(read('job-instructions.html'), /data-ji-view="closing"[^>]*hidden>Закриття зміни</);

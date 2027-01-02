@@ -71,9 +71,38 @@ test('Г24: an unfilled cell shows the typical plan pale from today on, for the 
     assert.equal(planFor(8, '2026-12-18', 'waiter'), null);
 });
 
-test('Г24: the grid renders the typical plan as «типова» and the route sends it', () => {
-    assert.match(pageSource, /scheduleTypicalPlanForCell\(emp\.id, ds, scheduleProfessionKey\)/);
-    assert.match(pageSource, /<span class="sch-typical-tag">типова<\/span>/);
+test('Г24: the grid distinguishes typical and assigned shifts on wide and narrow cells', () => {
+    const factory = new Function('escapeHtml', [
+        ...['scheduleTimeToMinutes', 'normalizeSchedulePlanTime', 'scheduleCompactSegmentTime', 'scheduleCompactTimePair',
+            'scheduleShortTimeRange', 'renderScheduleShiftSource', 'renderScheduleTypicalPlan']
+            .map(name => extractFunction(pageSource, name)),
+        'return { renderScheduleShiftSource, renderScheduleTypicalPlan };'
+    ].join('\n'));
+    const { renderScheduleShiftSource, renderScheduleTypicalPlan } = factory(String);
+    const plan = { startTime: '15:30', endTime: '20:00' };
+    const full = renderScheduleTypicalPlan(plan, false, 'Готовність графіка');
+    const compact = renderScheduleTypicalPlan(plan, true, 'Готовність графіка');
+    assert.match(full, /sch-time">15:30–20:00<\/span>/);
+    assert.match(compact, /sch-month-time">15:30<\/span><span class="sch-month-time">20:00<\/span>/);
+    for (const html of [full, compact]) {
+        assert.match(html, /sch-shift-source is-typical/);
+        assert.match(html, /sch-shift-source-full">Типова<\/span>/);
+        assert.match(html, /sch-shift-source-short">Тип\.<\/span>/);
+    }
+    const assigned = renderScheduleShiftSource();
+    assert.match(assigned, /sch-shift-source is-assigned/);
+    assert.match(assigned, /sch-shift-source-full">Призначена<\/span>/);
+    assert.match(assigned, /sch-shift-source-short">Пр\.<\/span>/);
+    const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'pages-hr-staff.css'), 'utf8');
+    assert.match(css, /\.sch-shift-source\s*\{[^}]*border:\s*1px solid currentColor;/);
+    assert.match(css, /\.sch-shift-source\.is-typical\s*\{[^}]*border-style:\s*dashed;/);
+    assert.match(css, /@container\s*\(max-width:\s*68px\)\s*\{\s*[^{}]*\.sch-shift-source-full\s*\{\s*display:\s*none;\s*\}\s*[^{}]*\.sch-shift-source-short\s*\{\s*display:\s*inline;\s*\}/);
+    assert.match(pageSource, /status === 'unset'[\s\S]*?overnightCarry \|\| busyElsewhere \? null : scheduleTypicalPlanForCell\(emp\.id, ds, scheduleProfessionKey\)/);
+    assert.match(pageSource, /const assignedShift = entry && \(status === 'working' \|\| status === 'remote'\)/);
+    assert.match(pageSource, /assignedShift \? renderScheduleShiftSource\(\) : ''/);
+});
+
+test('Г24: loading the grid keeps typical plans separate from saved schedule rows', () => {
     assert.match(pageSource, /StaffState\.typicalPlans = scheduleResult\.typicalPlans \|\| \{\}/);
     const route = fs.readFileSync(path.join(__dirname, '..', 'routes', 'staff.js'), 'utf8');
     assert.match(route, /typicalPlans = await loadPrimaryStaffShiftPreferencesBulk\(pool,/);

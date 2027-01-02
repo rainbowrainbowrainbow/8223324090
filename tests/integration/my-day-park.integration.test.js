@@ -1,5 +1,11 @@
 'use strict';
 
+if (process.env.RUN_MY_DAY_PARK_INTEGRATION === 'true'
+    && process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true') {
+    // Only the test process claims deliveries. The application under test stays off.
+    process.env.TELEGRAM_WORK = 'on';
+}
+
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Pool } = require('pg');
@@ -1297,7 +1303,15 @@ test('Park schedule oversight lists both task origins only for holders of hr.sch
     assertSafeIsolatedTestUrl(process.env.TEST_URL);
     const { businessModulesForContext } = require('../../services/businessContext');
     const operator = await getToken();
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
+    assert.ok(!process.env.TELEGRAM_BOT_TOKEN);
+    const epoch = require('../../services/telegramWork').telegramQueueEpoch();
+    assert.match(epoch, /^[0-9a-f-]{36}$/);
+    const pool = new Pool({
+        connectionString: process.env.DATABASE_URL,
+        ssl: false,
+        options: '-c eventgenix.queue_epoch=' + epoch
+    });
+    let granted = false;
     const context = 'businessContext=event_genix';
     const createUser = async label => {
         const username = 'schedule_control_' + label;
@@ -1389,16 +1403,23 @@ test('Park schedule oversight lists both task origins only for holders of hr.sch
         await pool.query(`INSERT INTO telegram_crm_bindings (user_id,pilot_enabled,telegram_user_id,verified_at)
             VALUES ($1,TRUE,$2,NOW()),($3,TRUE,$4,NOW())`,
         [director.id, telegramIds[0], artDirector.id, telegramIds[1]]);
+        await pool.query(`INSERT INTO telegram_queue_grants (company, generation, decision_ref, drained_at)
+            VALUES ('event_genix', $1, 'synthetic oversight delivery', clock_timestamp())`, [epoch]);
+        granted = true;
         // One controller also authored the manual task. That still queues only one delivery.
         await pool.query('UPDATE tasks SET created_by_user_id=$1 WHERE id=$2', [director.id, manualId]);
         await pool.query(`UPDATE tasks SET status='done', completed_at=NOW() AT TIME ZONE 'UTC'
             WHERE id=ANY($1::int[])`, [[manualId, recurringId, privateId, ordinaryId]]);
         await pool.query("UPDATE tasks SET status='done' WHERE id=$1", [manualId]);
-        const { rows: queued } = await pool.query(`SELECT task_id, owner_user_id FROM telegram_crm_delivery_outbox
+        const { rows: queued } = await pool.query(`SELECT task_id, owner_user_id, queue_company, queue_epoch FROM telegram_crm_delivery_outbox
             WHERE event_kind='completion' AND task_id=ANY($1::int[])`,
         [[manualId, recurringId, completedId, privateId, ordinaryId]]);
         const deliveryKeys = [manualId, recurringId].flatMap(id => telegramIds.map(telegramId => id + ':' + telegramId));
         assert.equal(queued.length, deliveryKeys.length);
+        for (const row of queued) {
+            assert.equal(row.queue_company, 'event_genix');
+            assert.equal(row.queue_epoch, epoch);
+        }
         const receivedKeys = [];
         const { createTelegramCrmNotifications } = require('../../services/telegramCrmNotifications');
         const delivery = createTelegramCrmNotifications({
@@ -1408,9 +1429,11 @@ test('Park schedule oversight lists both task origins only for holders of hr.sch
             }) },
             actorContext: async actor => ({ actor })
         });
+        assert.deepEqual(await delivery.claim(randomUUID(), true), { event: null });
+        assert.deepEqual(await delivery.claim(randomUUID(), true, false, randomUUID()), { event: null });
         for (const _ of deliveryKeys) {
             const lease = randomUUID();
-            const { event } = await delivery.claim(lease, true);
+            const { event } = await delivery.claim(lease, true, false, epoch);
             assert.equal(event?.kind, 'completion');
             receivedKeys.push(event.taskId + ':' + event.telegramId);
             await delivery.finish(event.id, { leaseId: lease, status: 'sent', messageId: receivedKeys.length });
@@ -1422,6 +1445,13 @@ test('Park schedule oversight lists both task origins only for holders of hr.sch
         assert.equal((await detail(director, recurringId)).status, 404);
         assert.equal((await bucket(director, 'control')).data.tasks.length, 0);
     } finally {
-        await pool.end();
+        try {
+            if (granted) {
+                await pool.query(`UPDATE telegram_queue_grants SET revoked_at=clock_timestamp()
+                    WHERE company='event_genix' AND generation=$1 AND revoked_at IS NULL`, [epoch]);
+            }
+        } finally {
+            await pool.end();
+        }
     }
 });

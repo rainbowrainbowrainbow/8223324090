@@ -50,3 +50,63 @@ test('preview subprocess blocks outbound HTTP, fetch and TCP while its environme
     assert.equal(result.status, 0, result.error?.message || result.stderr);
     assert.match(result.stdout, /Outbound guards PASS/);
 });
+
+test('current isolated bootstrap is anonymized before inserting synthetic teachers', async t => {
+    const { seedDataset } = require('../scripts/lib/education-ready-dataset');
+    const fixedEnv = { ...env, PGDATABASE: DATABASES.fixed, ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER: 'true' };
+    const staffIds = Array.from({ length: 67 }, (_, i) => i + 1);
+    const stopAfterBaseline = new Error('Synthetic checkpoint at first teacher insert');
+    function fakePool(staff, contractors) {
+        const calls = [];
+        let released = false;
+        const client = {
+            async query(source, params) {
+                const sql = source.trim().replace(/\s+/g, ' ');
+                calls.push({ sql, params });
+                if (sql === 'BEGIN' || sql === 'ROLLBACK' || sql.startsWith('SELECT pg_advisory_xact_lock')) return {};
+                if (sql === 'SELECT current_database() name, inet_server_port() port') {
+                    return { rows: [{ name: DATABASES.fixed, port: 55469 }] };
+                }
+                if (sql === 'SELECT value FROM settings WHERE key=$1') return { rows: [] };
+                if (/^SELECT count\(\*\)::int n FROM (customers|customer_children|education_groups|bookings)$/.test(sql)) {
+                    return { rows: [{ n: 0 }] };
+                }
+                if (sql === 'SELECT id FROM staff ORDER BY id') return { rows: staff.map(id => ({ id })) };
+                if (sql === 'SELECT id FROM contractors ORDER BY id') return { rows: contractors.map(id => ({ id })) };
+                if (/^UPDATE staff SET /.test(sql)) return {};
+                if (/^INSERT INTO staff\(/.test(sql)) throw stopAfterBaseline;
+                assert.fail('Unexpected fixture SQL');
+            },
+            release() { released = true; },
+        };
+        return { pool: { connect: async () => client }, calls, released: () => released };
+    }
+
+    await t.test('exact 67-row baseline and empty contractor table reach teacher inserts', async () => {
+        const db = fakePool(staffIds, []);
+        await assert.rejects(seedDataset(db.pool, 'fixed', fixedEnv), err => err === stopAfterBaseline);
+        const scrub = db.calls.find(call => /^UPDATE staff SET /.test(call.sql));
+        assert.deepEqual(scrub.params, [staffIds]);
+        assert.match(scrub.sql, /is_active=false,phone=NULL,emergency_phone=NULL,telegram_username=NULL,telegram_id=NULL/);
+        assert.match(scrub.sql, /WHERE id=ANY\(\$1::int\[\]\)$/);
+        assert.equal(db.calls.some(call => /^(?:INSERT INTO|UPDATE) contractors\b/.test(call.sql)), false);
+        const teacher = db.calls.find(call => /^INSERT INTO staff\(/.test(call.sql));
+        assert.deepEqual(teacher.params.slice(0, 2), buildPlan('fixed').teachers[0]);
+        assert.doesNotMatch(teacher.sql, /phone|telegram/);
+        assert.equal(db.calls.at(-1).sql, 'ROLLBACK');
+        assert.ok(db.released());
+    });
+
+    for (const [label, staff, contractors, expected] of [
+        ['wrong staff set with the same count', [...staffIds.slice(0, -1), 68], [], /Unknown startup staff set/],
+        ['unexpected contractor in target', staffIds, [1], /Unknown startup contractor set/],
+    ]) {
+        await t.test(label + ' fails before any writes', async () => {
+            const db = fakePool(staff, contractors);
+            await assert.rejects(seedDataset(db.pool, 'fixed', fixedEnv), expected);
+            assert.equal(db.calls.some(call => /^(?:UPDATE|INSERT|DELETE)\b/.test(call.sql)), false);
+            assert.equal(db.calls.at(-1).sql, 'ROLLBACK');
+            assert.ok(db.released());
+        });
+    }
+});

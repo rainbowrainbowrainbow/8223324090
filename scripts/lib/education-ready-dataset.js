@@ -15,7 +15,7 @@ const CHILDREN = ['Марта Романюк', 'Данило Романюк', '�
     "Мар'яна Савчук", 'Лук’ян Савчук', 'Софія', 'Тимофій Шевченко',
     'Злата Дорошенко', 'Марк Дорошенко', 'Анна Петренко', 'Богдан Петренко',
     'Вікторія Ткаченко', 'Остап Ткаченко', 'Єва Олійник', 'Матвій Олійник',
-    'Вероніка Мазур', 'Назар Мазур', 'Аліса Кузьменко', 'Роман Кузьменко',
+    'Вероніка Мазур', 'Назар Мазур', 'Аліса Кузьменко', 'Дитина QA-18',
     'Дарина Мельник', 'Ілля Мельник', 'Мілана Бойко', 'Сергій Бойко'];
 const PARENTS = ['Наталія Романюк', 'Олександр Кравченко', 'Оксана Савчук', 'Катерина Шевченко',
     'Дмитро Дорошенко', 'Юлія Петренко', 'Артем Ткаченко', 'Марія Олійник',
@@ -157,17 +157,15 @@ async function seedDataset(pool, mode, env = process.env) {
         }
         const plan = buildPlan(mode);
         const ids = { teachers: [], parents: {}, children: {}, groups: {}, members: [], resources: [], bookings: {}, attendance: [], history: [] };
-        // The unchanged startup seeds 30 staff, then historical migrations extend them to97.
-        // These are source-generated rows in a fresh owned local DB, not imported business data.
+        // Historical migrations leave 67 staff rows in the fresh fixture database.
+        // Require that exact baseline and no contractors before anonymizing fixture rows.
         const bootstrapStaff = (await client.query('SELECT id FROM staff ORDER BY id')).rows.map(row => row.id);
-        assert.deepEqual(bootstrapStaff, Array.from({ length: 97 }, (_, index) => index + 1), 'Unknown startup staff set; refusing fixture preparation');
+        assert.deepEqual(bootstrapStaff, Array.from({ length: 67 }, (_, index) => index + 1), 'Unknown startup staff set; refusing fixture preparation');
+        const bootstrapContractors = (await client.query('SELECT id FROM contractors ORDER BY id')).rows.map(row => row.id);
+        assert.deepEqual(bootstrapContractors, [], 'Unknown startup contractor set; refusing fixture preparation');
         await client.query(`UPDATE staff SET name='Архівний локальний працівник ' || id::text,
             is_active=false,phone=NULL,emergency_phone=NULL,telegram_username=NULL,telegram_id=NULL,
             unique_person_key='edu_ready_archived_' || id::text WHERE id=ANY($1::int[])`, [bootstrapStaff]);
-        const bootstrapContractors = (await client.query('SELECT id FROM contractors ORDER BY id')).rows.map(row => row.id);
-        assert.deepEqual(bootstrapContractors, [1], 'Unknown startup contractor set');
-        await client.query(`UPDATE contractors SET name='Локальна майстерня матеріалів',phone=NULL,telegram_chat_id=NULL,
-            telegram_username=NULL,invite_token=NULL WHERE id=1`);
         for (const [name, subject] of plan.teachers) ids.teachers.push((await client.query(
             "INSERT INTO staff(name,department,position,is_active,color) VALUES ($1,'education',$2,true,$3) RETURNING id",
             [name, subject, ['#3B82F6', '#10B981', '#F97316', '#8B5CF6'][ids.teachers.length]])).rows[0].id);
@@ -262,7 +260,7 @@ async function seedDataset(pool, mode, env = process.env) {
         const manifest = { owner: OWNER, mode, database: target, seededAt: new Date().toISOString(), anchorDate: plan.anchorDate,
             timezone: plan.timezone, hash: planHash(plan), plan, ids, expectedReports: reports,
             startupIsolation: { staffIds: bootstrapStaff, contractorIds: bootstrapContractors,
-                source: 'Unchanged db/index.js + existing migrations in fresh owned database', inactiveAndRenamed: true, contactsCleared: true },
+                source: 'Schema migrations in a fresh owned fixture database', inactiveAndRenamed: true, contactsCleared: true },
             policy: 'Synthetic SQL fixtures only; no UI repair, no production, no contact delivery; repeat load preserves manual edits' };
         await client.query('INSERT INTO settings(key,value) VALUES ($1,$2)', [OWNER_KEY, JSON.stringify(manifest)]);
         await client.query('COMMIT');

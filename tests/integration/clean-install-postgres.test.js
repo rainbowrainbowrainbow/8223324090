@@ -71,6 +71,7 @@ function textValues(value) {
 
 describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts/run-isolated-postgres-tests.js' }, () => {
     const suffix = crypto.randomBytes(6).toString('hex');
+    const sourceContractor = 'Synthetic Fixture Contractor';
     const cleanName = `clean_install_test_${suffix}`;
     const brokenName = `clean_install_broken_test_${suffix}`;
     let ordinaryUrl;
@@ -115,7 +116,14 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
     });
 
     it('leaves none of the first business\'s data in any table', async () => {
+        // Only the runner-owned source database gets a synthetic contact.
+        const { rows: [contractor] } = await ordinary.query(`INSERT INTO contractors (name, phone, is_active)
+            VALUES ($1, '+380000000011', false) RETURNING id`, [sourceContractor]);
         const source = await readTables(ordinary, CLEAR);
+        assert.ok(source.contractors?.some(row => row.id === contractor.id && row.name === sourceContractor),
+            'the source contact must be collected for the isolation checks');
+        const { rows: [cleanContractors] } = await clean.query('SELECT count(*)::int AS count FROM contractors');
+        assert.equal(cleanContractors.count, 0, 'the clean company must have no contractors');
         for (const name of ['staff', 'products', 'price_rules', 'decisions', 'timeline_resources']) {
             assert.ok(source[name]?.length, `the ordinary database must have rows in ${name}, or this test proves nothing`);
         }

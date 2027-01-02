@@ -880,6 +880,11 @@ async function runSuite(testDb, testFile, suiteMode) {
     // The Telegram bot is switched off on the site (services/telegramWork.js); these suites cover it switched on.
     if (['telegram-crm-fullstack', 'company-records-isolation', 'booking-confirmed-tasks']
         .some(name => testFile.includes(`${name}.integration`))) serverEnv.TELEGRAM_WORK = 'on';
+    const telegramCrmFixture = testFile === 'tests/integration/telegram-crm-fullstack.integration.test.js';
+    if (telegramCrmFixture) {
+        if (!testDb.isLocal) throw new Error('Telegram CRM fixtures require disposable loopback PostgreSQL');
+        serverEnv.NODE_OPTIONS = [serverEnv.NODE_OPTIONS || '', '--require=./tests/helpers/telegram-crm-loopback.cjs'].join(' ').trim();
+    }
     if (testFile.includes('hr-fixture-qa.integration')) {
         serverEnv.RELEASE_DEPLOY_COMMIT = 'a'.repeat(40);
         serverEnv.RELEASE_DEPLOY_BRANCH = 'codex/isolated-hr-fixture-qa';
@@ -1118,13 +1123,20 @@ async function runSuite(testDb, testFile, suiteMode) {
         && String(process.env.CHECKBOX_FULLSTACK_TESTMODE_RESUME_DRAFT_CONFIRM || '').trim().toLowerCase() === 'resume-one-local-unpaid-draft';
     let initialSchemaResetAuthorized = false;
 
+    let telegramEpochs = [];
     const launchServerOnce = async () => {
         serverSpawnError = null;
+        telegramEpochs = [];
         server = spawn(process.execPath, ['server.js'], {
             cwd: ROOT,
             env: serverEnv,
-            stdio: ['ignore', 'pipe', 'pipe'],
+            stdio: telegramCrmFixture ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
             windowsHide: true
+        });
+        if (telegramCrmFixture) server.on('message', ({ telegramFixtureEpoch } = {}) => {
+            if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(telegramFixtureEpoch || '')) {
+                telegramEpochs.push(telegramFixtureEpoch);
+            }
         });
         server.once('error', error => { serverSpawnError = error; });
         server.stdout.on('data', chunk => appendOutput(output, chunk));
@@ -1173,6 +1185,10 @@ async function runSuite(testDb, testFile, suiteMode) {
             server = null;
             output.text = '';
             output.dbErrors = [];
+        }
+        if (telegramCrmFixture) {
+            if (telegramEpochs.length !== 1) throw new Error('Expected exactly one Telegram CRM fixture generation');
+            testEnv.TEST_TELEGRAM_QUEUE_EPOCH = telegramEpochs[0];
         }
         if (testFile.startsWith('tests/browser/')) await runBrowserScript(testFile, testEnv);
         else await runNodeTest(testFile, testEnv);

@@ -147,10 +147,11 @@ async def main(base_url, user_id, actor, task_id, creator):
 
     async def redirect(req):
         nonlocal lost_ack
-        async with httpx.AsyncClient() as local:
+        async with httpx.AsyncClient(trust_env=False) as local:
             response = await local.request(
                 req.method, base_url + req.url.raw_path.decode(), content=req.content,
-                headers={k: v for k, v in req.headers.items() if k != "host"},
+                headers={**{k: v for k, v in req.headers.items() if k not in {"host", "x-telegram-queue-epoch"}},
+                         "x-telegram-queue-epoch": os.environ["TEST_TELEGRAM_QUEUE_EPOCH"]},
             )
         if req.url.path.endswith("/result") and not lost_ack:
             assert response.is_success
@@ -231,10 +232,11 @@ async def multi_assignee_probe(base_url, creator, primary, primary_user, co, co_
     with patch.dict(sys.modules, {"fcntl": ModuleType("fcntl")} if os.name == "nt" else {}):
         from d_brain.bot.crm_lane import CrmLane
 
-    async with httpx.AsyncClient() as local:
+    async with httpx.AsyncClient(trust_env=False) as local:
         async def forward(req):
             return await local.request(req.method, base_url + req.url.raw_path.decode(), content=req.content,
-                                       headers={k: v for k, v in req.headers.items() if k != "host"})
+                                       headers={**{k: v for k, v in req.headers.items() if k not in {"host", "x-telegram-queue-epoch"}},
+                         "x-telegram-queue-epoch": os.environ["TEST_TELEGRAM_QUEUE_EPOCH"]})
 
         client = CrmClient("https://notification-fixture.invalid", "isolated-telegram-crm-fixture-only",
                            transport=httpx.MockTransport(forward))

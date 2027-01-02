@@ -3,7 +3,7 @@
 // Covers the bot switched on: the runner starts the server with TELEGRAM_WORK=on.
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
-const { randomUUID, randomInt } = require('node:crypto');
+const { randomUUID } = require('node:crypto');
 const { join } = require('node:path');
 const { promisify } = require('node:util');
 const { before, after, test } = require('node:test');
@@ -11,12 +11,16 @@ const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const { BASE_URL, getToken, request } = require('../helpers');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
-const { applyPilot, PILOT } = require('../../scripts/telegram-crm-pilot');
+const { runInNewContext } = require('node:vm');
+const { applyPilot } = require('../../scripts/telegram-crm-pilot');
 const enabled = process.env.RUN_TELEGRAM_CRM_FULLSTACK === 'true';
 const check = (name, fn) => test(name, { skip: !enabled }, fn);
 let pool, jwt, owner, peer, business, voiceCreator, secondCo, coAssigneePilots;
-const telegram = String(randomInt(900000000000, 910000000000));
-let peerTelegram = String(randomInt(920000000000, 930000000000));
+let syntheticTelegramSequence = 0;
+const nextSyntheticTelegram = () => String(++syntheticTelegramSequence);
+const telegram = nextSyntheticTelegram();
+let peerTelegram = nextSyntheticTelegram();
+let epoch;
 let nextUpdate = 100;
 
 async function bot(path, body, sender = telegram, extraHeaders = {}) {
@@ -35,7 +39,11 @@ before(async () => {
     assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
     const target = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL, process.env);
     assert.equal(target.isLocal, true);
-    pool = new Pool({ connectionString: target.url.toString(), ssl: false });
+    epoch = process.env.TEST_TELEGRAM_QUEUE_EPOCH;
+    assert.match(epoch || '', /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    pool = new Pool({ connectionString: target.url.toString(), ssl: false, options: '-c eventgenix.queue_epoch=' + epoch });
+    await pool.query(`INSERT INTO telegram_queue_grants (company,generation,decision_ref,drained_at)
+        VALUES ('event_genix',$1,'synthetic full-stack delivery',clock_timestamp())`, [epoch]);
     jwt = await getToken();
     owner = (await pool.query('SELECT * FROM users WHERE username=$1', [process.env.TEST_USER])).rows[0];
     peer = (await pool.query(`INSERT INTO users(username,name,role,password_hash,business_contexts,default_business_context)
@@ -55,14 +63,21 @@ before(async () => {
     await pool.query("INSERT INTO telegram_crm_settings(singleton,mode,bot_username) VALUES(true,'write','FixtureCrmBot')");
     await pool.query('INSERT INTO telegram_crm_bindings(user_id,pilot_enabled,proposed_telegram_id) VALUES($1,true,$2),($3,true,$4)', [owner.id,telegram,peer.id,peerTelegram]);
 });
-after(async () => { await pool?.end(); });
+after(async () => {
+    if (!pool) return;
+    try {
+        await pool.query(`UPDATE telegram_queue_grants SET revoked_at=clock_timestamp()
+            WHERE company='event_genix' AND generation=$1 AND revoked_at IS NULL`, [epoch]);
+    } finally { await pool.end(); }
+});
 
 async function preview(title = 'Disposable Telegram full-stack task') {
     return bot('/tasks/preview', { title, ownerUserId: peer.id, businessContext: 'event_genix', sourceUpdateId: String(nextUpdate++) });
 }
 
 const notifications = (path, body, headers = {}) => bot('/notifications' + path, body, telegram, {
-    'x-telegram-user-id': '', 'x-telegram-chat-id': '', 'x-telegram-chat-type': '', ...headers
+    'x-telegram-user-id': '', 'x-telegram-chat-id': '', 'x-telegram-chat-type': '',
+    'x-telegram-queue-epoch': epoch, ...headers
 });
 
 check('real JWT -> one-time Telegram claim -> same authenticated account confirmation', async () => {
@@ -89,6 +104,15 @@ check('real JWT -> one-time Telegram claim -> same authenticated account confirm
     assert.equal((await request('POST', '/api/auth/telegram-crm/link/confirm', peerLink.data, peerLogin.data.token)).status, 200);
     // No incoming peer /me, /start, or other message after browser confirmation.
     assert.equal((await notifications('/recipients', undefined, { Authorization: '' })).status, 401);
+    // The recipient roster only includes verified users with pending work in this generation.
+    const rosterTaskIds = [];
+    for (const recipient of [owner, peer]) {
+        const created = await request('POST', '/api/tasks', {
+            title: 'Disposable recipient roster task', businessContext: 'event_genix', ownerUserId: recipient.id
+        }, jwt);
+        assert.ok([200, 201].includes(created.status), JSON.stringify(created.data));
+        rosterTaskIds.push(created.data.task.id);
+    }
     const roster = (await notifications('/recipients')).data.recipients;
     assert.deepEqual(roster.find(row => row.userId === peer.id), {
         userId: peer.id, telegramId: peerTelegram, bindingVersion: '2'
@@ -96,6 +120,18 @@ check('real JWT -> one-time Telegram claim -> same authenticated account confirm
     assert.ok((await notifications('/health')).data.missing.some(row => row.userId === peer.id));
     assert.equal((await notifications('/heartbeat', { recipients: roster })).status, 200);
     assert.deepEqual((await notifications('/health')).data.missing, []);
+    const drained = [];
+    for (const _ of rosterTaskIds) {
+        const claim = await notifications('/claim', { leaseId: randomUUID() });
+        assert.equal(claim.status, 200, JSON.stringify(claim.data));
+        const { event } = claim.data;
+        assert.ok(rosterTaskIds.includes(event?.taskId));
+        drained.push(event.taskId);
+        assert.equal((await notifications(`/${event.id}/result`, {
+            leaseId: event.leaseId, status: 'sent', messageId: nextUpdate++
+        })).data.status, 'sent');
+    }
+    assert.deepEqual(drained.sort(), rosterTaskIds.sort());
 });
 
 check('canonical task writer, actual membership checks and concurrent confirms share one receipt', async () => {
@@ -149,7 +185,7 @@ check('canonical task writer, actual membership checks and concurrent confirms s
     const diagnostic = await bot(`/tasks?notificationTaskId=${task.id}&businessContext=event_genix`, undefined, peerTelegram);
     assert.equal(diagnostic.status, 200, JSON.stringify(diagnostic.data));
     assert.deepEqual(diagnostic.data, { success: true, taskId: task.id, status: 'sent' });
-    assert.equal((await bot(`/tasks?notificationTaskId=${task.id}`, undefined, '917000000000')).status, 403);
+    assert.equal((await bot(`/tasks?notificationTaskId=${task.id}`, undefined, nextSyntheticTelegram())).status, 403);
     const mine = await bot('/tasks?businessContext=event_genix');
     assert.equal(mine.status,200,JSON.stringify(mine.data));
     assert.deepEqual(mine.data.tasks.find(row=>row.id===task.id).viewerRoles,['author']);
@@ -236,7 +272,7 @@ async function createPilotTaskCreator() {
         VALUES($1,$2,'member')`, [business.organization_id, user.id]);
     await pool.query(`INSERT INTO business_memberships(business_id,organization_id,user_id,role,is_default,action_allowlist)
         VALUES($1,$2,$3,'animator',true,ARRAY['tasks.create'])`, [business.id,business.organization_id,user.id]);
-    const sender = String(randomInt(950000000000, 960000000000));
+    const sender = nextSyntheticTelegram();
     await pool.query('INSERT INTO telegram_crm_bindings(user_id,pilot_enabled,proposed_telegram_id) VALUES($1,true,$2)', [user.id,sender]);
     const session = await request('POST','/api/auth/login',{ username,password });
     assert.equal(session.status,200);
@@ -340,7 +376,7 @@ check('four confirmed participants can create for every peer with current busine
         assert.equal(stale.data.code, 'TELEGRAM_OWNER_OUTSIDE_PILOT');
         await pool.query('UPDATE telegram_crm_bindings SET pilot_enabled=true WHERE user_id=$1', [outsider.user.id]);
 
-        const newTelegram = String(randomInt(960000000000, 970000000000));
+        const newTelegram = nextSyntheticTelegram();
         const relink = await request('POST', '/api/auth/telegram-crm/link',
             { password: outsider.password }, outsider.token);
         assert.equal(relink.status, 201, JSON.stringify(relink.data));
@@ -686,7 +722,7 @@ check('CRM task writes persist a distinct assignment on A to B to A, retry and c
 test('newly confirmed recipient receives CRM and bot voice assignments without another inbound message', {
     skip: !enabled || !process.env.NOTIFICATION_E2E_PYTHON
 }, async () => {
-    const newTelegram = String(randomInt(940000000000, 950000000000));
+    const newTelegram = nextSyntheticTelegram();
     const title = 'Disposable notification lifecycle';
     const login = await request('POST', '/api/auth/login', {
         username: peer.username, password: 'fixture-only-peer-password'
@@ -1114,25 +1150,28 @@ check('bounded pilot seeding is repeatable, unverified and preserves notificatio
     try {
         await client.query('BEGIN');
         await client.query('DELETE FROM telegram_crm_settings');
-        for(const person of PILOT) {
-            await client.query(`INSERT INTO users(id,username,name,role,password_hash,telegram_chat_id,is_active)
-                VALUES($1,$2,$3,'animator','fixture','999999999',true) ON CONFLICT(id) DO UPDATE
-                SET username=excluded.username,name=excluded.name,is_active=true,telegram_chat_id=excluded.telegram_chat_id`,[person.id,person.username,person.name]);
-            await client.query(`INSERT INTO telegram_crm_bindings(user_id) VALUES($1) ON CONFLICT(user_id)
-                DO UPDATE SET proposed_telegram_id=NULL,telegram_user_id=NULL,verified_at=NULL`,[person.id]);
+        const pilot = [];
+        const unrelatedDestination = nextSyntheticTelegram();
+        for (let number = 1; number <= 3; number++) {
+            const username = 'telegram.seed.fixture.' + number;
+            const name = 'Seed Fixture ' + number;
+            const { rows: [user] } = await client.query(`INSERT INTO users(username,name,role,password_hash,telegram_chat_id,is_active)
+                VALUES($1,$2,'animator','fixture-disabled-login',$3,true) RETURNING id`, [username, name, unrelatedDestination]);
+            pilot.push({ id: user.id, username, name, telegramId: nextSyntheticTelegram() });
         }
+        const applySyntheticPilot = runInNewContext('(' + applyPilot.toString() + ')', { PILOT: pilot });
         for(let attempt=0;attempt<2;attempt++) {
-            const result=await applyPilot(client,{action:'seed',botUsername:'FixtureCrmBot'});
+            const result=await applySyntheticPilot(client,{action:'seed',botUsername:'FixtureCrmBot'});
             assert.equal(result.configuration.mode,'off');
             assert.equal(result.bindings.length,3);
             assert.ok(result.bindings.every(row=>row.pilot_enabled && !row.verified_at && !row.telegram_user_id));
         }
-        await assert.rejects(applyPilot(client,{action:'write'}),/Read-only rollout/);
-        await applyPilot(client,{action:'read'});
-        assert.equal((await applyPilot(client,{action:'write'})).configuration.mode,'write');
-        assert.equal((await applyPilot(client,{action:'off'})).configuration.mode,'off');
-        const notifications=await client.query('SELECT telegram_chat_id FROM users WHERE id=ANY($1::int[])',[PILOT.map(row=>row.id)]);
-        assert.ok(notifications.rows.every(row=>String(row.telegram_chat_id)==='999999999'));
+        await assert.rejects(applySyntheticPilot(client,{action:'write'}),/Read-only rollout/);
+        await applySyntheticPilot(client,{action:'read'});
+        assert.equal((await applySyntheticPilot(client,{action:'write'})).configuration.mode,'write');
+        assert.equal((await applySyntheticPilot(client,{action:'off'})).configuration.mode,'off');
+        const notifications=await client.query('SELECT telegram_chat_id FROM users WHERE id=ANY($1::int[])',[pilot.map(row=>row.id)]);
+        assert.ok(notifications.rows.every(row=>String(row.telegram_chat_id)===unrelatedDestination));
     } finally {await client.query('ROLLBACK');client.release();}
 });
 
@@ -1202,7 +1241,8 @@ test('mobile CRM creates co-assignees and cancels from My Day', {
             localStorage.setItem('pzp_crm_business_context', 'event_genix');
             localStorage.setItem('pzp_dark_mode', 'false');
         }, login.data);
-        await context.route('https://**/*', route => route.abort());
+        await context.route('**/*', route => new URL(route.request().url()).origin === new URL(BASE_URL).origin
+            ? route.continue() : route.abort());
         const page = await context.newPage();
         const createResponse = () => page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks'
             && response.request().method() === 'POST');
@@ -1266,7 +1306,8 @@ test('actual profile browser reconnects Telegram with password and explicit acco
             localStorage.setItem('pzp_crm_business_context','event_genix');
             localStorage.setItem('pzp_dark_mode','false');
         },session.data);
-        await context.route('https://**/*',route=>route.abort());
+        await context.route('**/*', route => new URL(route.request().url()).origin === new URL(BASE_URL).origin
+            ? route.continue() : route.abort());
         await context.addInitScript(() => { window.TELEGRAM_WORK_ENABLED = true; });
         const page=await context.newPage();
         const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -1282,7 +1323,7 @@ test('actual profile browser reconnects Telegram with password and explicit acco
         await openTelegram.waitFor();
         const link=new URL(await openTelegram.getAttribute('href'));
         assert.equal(link.origin,'https://t.me');
-        const senderId='900000000003';
+        const senderId=nextSyntheticTelegram();
         const claim=await bot('/link/claim',{token:link.searchParams.get('start').slice(4)},senderId);
         assert.equal(claim.status,200);
         assert.equal((await bot('/me',undefined,senderId)).status,403);
@@ -1313,7 +1354,8 @@ check('owner directory paginates more than 200 authorized confirmed participants
     await pool.query(`INSERT INTO business_memberships(business_id,organization_id,user_id,role,is_default)
         SELECT $1,$2,id,'animator',true FROM unnest($3::int[]) id`, [business.id,business.organization_id,ids]);
     await pool.query(`INSERT INTO telegram_crm_bindings(user_id,pilot_enabled,telegram_user_id,verified_at,version)
-        SELECT id,true,950000000000::bigint+id,NOW(),2 FROM unnest($1::int[]) id`, [ids]);
+        SELECT id,true,sender,NOW(),2 FROM unnest($1::int[], $2::bigint[]) AS fixture(id,sender)`,
+    [ids, ids.map(() => nextSyntheticTelegram())]);
     const found = [];
     let cursor = '0', pages = 0;
     do {

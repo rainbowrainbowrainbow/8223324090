@@ -71,7 +71,7 @@ function textValues(value) {
 
 describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts/run-isolated-postgres-tests.js' }, () => {
     const suffix = crypto.randomBytes(6).toString('hex');
-    const sourceContractor = 'Synthetic Fixture Contractor';
+    const sourceContractor = 'Qavrelmox Zunqevtir';
     const cleanName = `clean_install_test_${suffix}`;
     const brokenName = `clean_install_broken_test_${suffix}`;
     let ordinaryUrl;

@@ -47,7 +47,12 @@ test('a person who may not see sums gets none from any answer about a booking', 
             none(await api('POST', '/api/bookings', programme(day, animation, day.hosts[0], '12:00')));
         });
         await t.test(`${role}: saving a booking and changing its status`, async () => {
-            none(await api('PUT', `/api/bookings/${alone}`, { notes: 'Гості приїдуть раніше' }));
+            const detail = ok(await api('GET', `/api/bookings/detail/${alone}`));
+            assert.deepEqual(sumsOf(detail), []);
+            assert.ok(detail.booking.updatedAtVersion);
+            none(await api('PUT', `/api/bookings/${alone}`, {
+                notes: 'Гості приїдуть раніше', updatedAtVersion: detail.booking.updatedAtVersion
+            }));
             none(await api('POST', `/api/bookings/${alone}/preliminary`, {}));
             none(await api('POST', `/api/bookings/${alone}/confirm`, {}));
         });
@@ -71,8 +76,14 @@ test('a person who may not see sums gets none from any answer about a booking', 
                 assert.doesNotMatch(JSON.stringify(answer.data), /\d\s*(грн|₴)/);
                 return answer.data;
             };
+            const missing = await refused(null, 'PUT', `/api/bookings/${alone}`, { notes: 'x' });
             const old = await refused(null, 'PUT', `/api/bookings/${alone}`, { notes: 'x', updatedAt: '2026-01-01T00:00:00.000Z' });
-            assert.deepEqual([old.currentData?.id, old.currentData?.time, Boolean(old.currentData?.updatedAt)], [alone, '12:00', true], JSON.stringify(old));
+            for (const answer of [missing, old]) {
+                assert.deepEqual(answer, { success: false, error: 'Оновіть бронювання' });
+            }
+            const detail = ok(await api('GET', `/api/bookings/detail/${alone}`));
+            assert.deepEqual(sumsOf(detail), []);
+            assert.deepEqual([detail.booking.id, detail.booking.time, Boolean(detail.booking.updatedAtVersion)], [alone, '12:00', true]);
             if (role !== 'admin') return;
             const { group } = await banquetOf(ids.programme);
             const blocked = await refused('BANQUET_CANCELLATION_BLOCKED', 'POST', `/api/banquets/${group.id}/cancel`, {});

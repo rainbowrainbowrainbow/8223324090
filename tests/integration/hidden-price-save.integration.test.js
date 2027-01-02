@@ -33,7 +33,12 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
             deposit: deposit ? [Number(deposit.expected_amount), deposit.status] : null };
     }
     // What reception reads has no sums. An open form fills them with zeros, a plain request sends the booking back as it is.
-    const read = async id => ok(await as(reception, 'GET', `/api/bookings/detail/${id}`)).booking;
+    const read = async (id, actor = reception) => ok(await as(actor, 'GET', `/api/bookings/detail/${id}`)).booking;
+    const saveReceptionPatch = async (id, patch) => {
+        const { updatedAtVersion } = await read(id);
+        assert.ok(updatedAtVersion, 'the editable booking must have a current version');
+        return as(reception, 'PUT', `/api/bookings/${id}`, { ...patch, updatedAtVersion });
+    };
     const zeros = booking => {
         const pack = booking.extraData?.bookingPackage;
         const free = (pack?.menuPositions || []).map(dish => ({ ...dish, unitPrice: 0, subtotal: 0 }));
@@ -182,15 +187,26 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
     await t.test('admin has the same rule, and other names of the same fields do not go around it', async () => {
         const id = await kitchen();
         const before = await sums(id);
-        const { extraData: { bookingPackage, ...extra }, ...booking } = await read(id);
+        const { extraData: { bookingPackage, ...extra } } = await read(id, admin);
         const free = bookingPackage.menuPositions.map(({ productId, id: line, ...dish }) => ({ ...dish, line_id: line, product_id: productId, unit_price: 1, price: 1, subtotal: 1 }));
         for (const body of [{ menu_positions: free }, { bookingPackage: { ...bookingPackage, menuPositions: free } },
             { extra_data: { ...extra, booking_package: { ...bookingPackage, menu_positions: free, program_base_price: 1 } } }]) {
+            const { extraData: _extraData, ...booking } = await read(id, admin);
+            assert.ok(booking.updatedAtVersion, 'the editable booking must have a current version');
             const whole = { ...booking, ...body, price: 1, program_base_price: 1, notes: 'Гості приїдуть раніше' };
             if (body.extra_data) delete whole.bookingPackage;
-            const answer = await as(admin, 'PUT', `/api/bookings/${id}`, { ...whole, updatedAt: null, updatedAtVersion: null });
-            if (answer.status < 400) assert.deepEqual(await sums(id), before, Object.keys(body)[0]);
-            else assert.deepEqual(await sums(id), before, `${answer.status} ${answer.data.error}`);
+            const missingVersion = await as(admin, 'PUT', `/api/bookings/${id}`, { ...whole, updatedAt: null, updatedAtVersion: null });
+            assert.equal(missingVersion.status, 409, JSON.stringify(missingVersion.data));
+            assert.deepEqual(missingVersion.data, { success: false, error: 'Оновіть бронювання' });
+            assert.deepEqual(await sums(id), before, Object.keys(body)[0]);
+
+            const answer = await as(admin, 'PUT', `/api/bookings/${id}`, whole);
+            if (answer.status === 403) {
+                assert.deepEqual(answer.data, { error: 'Час видачі може змінити лише менеджер.' });
+            } else {
+                ok(answer);
+            }
+            assert.deepEqual(await sums(id), before, Object.keys(body)[0]);
         }
     });
 
@@ -340,9 +356,9 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
 
     await t.test('a typed deposit is refused when there is one already, a first deposit is saved', async () => {
         const first = await kitchen();
-        ok(await as(reception, 'PUT', `/api/bookings/${first}`, { deposit: { expectedAmount: 700, managerStatus: 'Очікуємо оплату' } }));
+        ok(await saveReceptionPatch(first, { deposit: { expectedAmount: 700, managerStatus: 'Очікуємо оплату' } }));
         assert.equal((await sums(first)).deposit[0], 700);
-        const answer = await as(reception, 'PUT', `/api/bookings/${first}`, { deposit: { expectedAmount: 500, managerStatus: 'Очікуємо оплату' } });
+        const answer = await saveReceptionPatch(first, { deposit: { expectedAmount: 500, managerStatus: 'Очікуємо оплату' } });
         assert.deepEqual([answer.status, answer.data.code], [403, 'DEPOSIT_SUM_HIDDEN']);
         assert.equal(JSON.stringify(answer.data).includes('700'), false);
         assert.equal((await sums(first)).deposit[0], 700);
@@ -351,11 +367,12 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
     await t.test('a sum inside a comment stays when reception adds a word or deletes a line', async () => {
         const id = await kitchen({ notes: 'Аніматору 500 грн готівкою. Торт привезуть, 1 200 ₴.' });
         const saved = async () => (await one('SELECT notes FROM bookings WHERE id = $1', [id])).notes;
-        const { notes } = await read(id);
+        const { notes, updatedAtVersion } = await read(id);
         assert.match(notes, /сума прихована/);
-        ok(await as(reception, 'PUT', `/api/bookings/${id}`, { notes: `${notes} Подзвонити.` }));
+        assert.ok(updatedAtVersion, 'the editable booking must have a current version');
+        ok(await as(reception, 'PUT', `/api/bookings/${id}`, { notes: `${notes} Подзвонити.`, updatedAtVersion }));
         assert.equal(await saved(), 'Аніматору 500 грн готівкою. Торт привезуть, 1 200 ₴. Подзвонити.');
-        ok(await as(reception, 'PUT', `/api/bookings/${id}`, { notes: 'Торт привезуть, [сума прихована].' }));
+        ok(await saveReceptionPatch(id, { notes: 'Торт привезуть, [сума прихована].' }));
         assert.equal(await saved(), 'Торт привезуть, 1 200 ₴.');
     });
 
@@ -413,11 +430,11 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
     await t.test('a text never shows a part of a sum', async () => {
         const id = await kitchen({ notes: 'Аванс ₴305' });
         for (const notes of ['7[сума прихована]', 'Аванс 7 [сума прихована]', 'Аванс [сума прихована], о 15']) {
-            ok(await as(reception, 'PUT', `/api/bookings/${id}`, { notes }));
+            ok(await saveReceptionPatch(id, { notes }));
             assert.doesNotMatch((await read(id)).notes, /305/);
         }
         const kept = await kitchen({ notes: 'Аванс ₴305' });
-        ok(await as(reception, 'PUT', `/api/bookings/${kept}`, { notes: 'О 15: аванс [сума прихована]' }));
+        ok(await saveReceptionPatch(kept, { notes: 'О 15: аванс [сума прихована]' }));
         assert.equal((await one('SELECT notes FROM bookings WHERE id = $1', [kept])).notes, 'О 15: аванс ₴305');
     });
 

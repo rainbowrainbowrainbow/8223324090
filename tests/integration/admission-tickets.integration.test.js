@@ -59,6 +59,16 @@ async function apiRequest(method, pathname, { token = null, body = undefined } =
     };
 }
 
+async function updateBookingAtCurrentVersion(id, token, body) {
+    const path = `/api/bookings/${encodeURIComponent(id)}?businessContext=event_genix`;
+    const detail = await apiRequest('GET', `/api/bookings/detail/${encodeURIComponent(id)}?businessContext=event_genix`, { token });
+    assert.equal(detail.status, 200, JSON.stringify(detail.body));
+    assert.equal(detail.body.booking?.id, id);
+    const { updatedAtVersion } = detail.body.booking;
+    assert.ok(updatedAtVersion, 'the editable booking must have a current version');
+    return apiRequest('PUT', path, { token, body: { ...body, updatedAtVersion } });
+}
+
 async function login(username, password) {
     const response = await apiRequest('POST', '/api/auth/login', {
         body: { username, password }
@@ -1336,14 +1346,7 @@ describe('admission ticket migration 300 and APIs on isolated PostgreSQL', {
             ]
         );
         try {
-            const updated = await apiRequest(
-                'PUT',
-                `/api/bookings/${encodeURIComponent(noTicketBookingId)}?businessContext=event_genix`,
-                {
-                    token: receptionToken,
-                    body: { notes: 'No-ticket preservation integration check' }
-                }
-            );
+            const updated = await updateBookingAtCurrentVersion(noTicketBookingId, receptionToken, { notes: 'No-ticket preservation integration check' });
             assert.equal(updated.status, 200, JSON.stringify(updated.body));
             const stored = await pool.query(
                 `SELECT price::numeric::text AS price,
@@ -1372,20 +1375,13 @@ describe('admission ticket migration 300 and APIs on isolated PostgreSQL', {
                 }
             );
             assert.equal(snakePreview.status, 200, JSON.stringify(snakePreview.body));
-            const snakeUpdate = await apiRequest(
-                'PUT',
-                `/api/bookings/${encodeURIComponent(noTicketBookingId)}?businessContext=event_genix`,
-                {
-                    token: receptionToken,
-                    body: {
-                        banquet_guests: 3,
-                        banquet_adults: 1,
-                        kids_count: 3,
-                        ticket_quantities: [],
-                        ticket_quote: snakePreview.body.quote
-                    }
-                }
-            );
+            const snakeUpdate = await updateBookingAtCurrentVersion(noTicketBookingId, receptionToken, {
+                banquet_guests: 3,
+                banquet_adults: 1,
+                kids_count: 3,
+                ticket_quantities: [],
+                ticket_quote: snakePreview.body.quote
+            });
             assert.equal(snakeUpdate.status, 200, JSON.stringify(snakeUpdate.body));
             const afterSnakeUpdate = await pool.query(
                 `SELECT banquet_guests, banquet_adults, kids_count,
@@ -1409,21 +1405,14 @@ describe('admission ticket migration 300 and APIs on isolated PostgreSQL', {
                 }
             );
 
-            const manualEntryConflict = await apiRequest(
-                'PUT',
-                `/api/bookings/${encodeURIComponent(noTicketBookingId)}?businessContext=event_genix`,
-                {
-                    token: receptionToken,
-                    body: {
-                        menuPositions: [{
-                            title: 'Вхід',
-                            quantity: 1,
-                            unitPrice: 1,
-                            subtotal: 1
-                        }]
-                    }
-                }
-            );
+            const manualEntryConflict = await updateBookingAtCurrentVersion(noTicketBookingId, receptionToken, {
+                menuPositions: [{
+                    title: 'Вхід',
+                    quantity: 1,
+                    unitPrice: 1,
+                    subtotal: 1
+                }]
+            });
             assert.equal(manualEntryConflict.status, 422, JSON.stringify(manualEntryConflict.body));
             assert.equal(manualEntryConflict.body.code, 'TICKET_MANUAL_ENTRY_CONFLICT');
             assert.match(manualEntryConflict.body.error, /«Вхід»/);
@@ -1594,17 +1583,10 @@ describe('admission ticket migration 300 and APIs on isolated PostgreSQL', {
         assert.equal(groupOwner.rows[0].package_owner_booking_id, legacyBookingId);
 
         for (const linkedField of ['linkedTo', 'linked_to']) {
-            const linkedOwnerAttempt = await apiRequest(
-                'PUT',
-                `/api/bookings/${encodeURIComponent(legacyBookingId)}?businessContext=event_genix`,
-                {
-                    token: receptionToken,
-                    body: {
-                        [linkedField]: `ticket-parent-${suffix}`,
-                        notes: `Reject v3 owner link through ${linkedField}`
-                    }
-                }
-            );
+            const linkedOwnerAttempt = await updateBookingAtCurrentVersion(legacyBookingId, receptionToken, {
+                [linkedField]: `ticket-parent-${suffix}`,
+                notes: `Reject v3 owner link through ${linkedField}`
+            });
             assert.equal(linkedOwnerAttempt.status, 422, JSON.stringify(linkedOwnerAttempt.body));
             assert.equal(linkedOwnerAttempt.body.code, 'TICKET_PACKAGE_OWNER_REQUIRED');
         }
@@ -1745,31 +1727,24 @@ describe('admission ticket migration 300 and APIs on isolated PostgreSQL', {
              WHERE id = $1`,
             [legacyBookingId]
         );
-        const shadowSnapshotSave = await apiRequest(
-            'PUT',
-            `/api/bookings/${encodeURIComponent(legacyBookingId)}?businessContext=event_genix`,
-            {
-                token: receptionToken,
-                body: {
-                    price: 1,
-                    bookingPackage: {
-                        schemaVersion: 2,
-                        programBase: 1
+        const shadowSnapshotSave = await updateBookingAtCurrentVersion(legacyBookingId, receptionToken, {
+            price: 1,
+            bookingPackage: {
+                schemaVersion: 2,
+                programBase: 1
+            },
+            extraData: {
+                bookingPackage: {
+                    schemaVersion: 3,
+                    ticketQuote: {
+                        ...changedGuestsPreview.body.quote,
+                        ticketSubtotal: 1
                     },
-                    extraData: {
-                        bookingPackage: {
-                            schemaVersion: 3,
-                            ticketQuote: {
-                                ...changedGuestsPreview.body.quote,
-                                ticketSubtotal: 1
-                            },
-                            ticketLines: changedGuestsPreview.body.quote.ticketLines,
-                            ticketSubtotal: 1
-                        }
-                    }
+                    ticketLines: changedGuestsPreview.body.quote.ticketLines,
+                    ticketSubtotal: 1
                 }
             }
-        );
+        });
         assert.equal(shadowSnapshotSave.status, 422, JSON.stringify(shadowSnapshotSave.body));
         assert.equal(shadowSnapshotSave.body.code, 'TICKET_SNAPSHOT_INPUT_FORBIDDEN');
         assert.equal(

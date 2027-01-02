@@ -531,8 +531,8 @@ async function run() {
             }
             await dayList.locator('[data-day-strip] [data-day="' + saturday + '"]').click();
             const receptionRow = dayList.locator('[data-day-staff="' + desk.id + '"]');
-            // C1 day list: name first, then «Рецепція · план 16–20» on its own line.
-            assert.match(await receptionRow.innerText(), /Оля[\s\S]*план 16–20/);
+            // Day list: the staff name precedes the saved reception shift label and its compact hours.
+            assert.match(await receptionRow.innerText(), /^Оля · тестова рецепція [^\r\n]+\r?\nРецепція · Призначена · 16–20(?:\r?\n|$)/);
             await receptionRow.scrollIntoViewIfNeeded();
             await page.screenshot({path:path.join(out,'admin-saturday-reception-390.png')});
             await receptionRow.press('Enter');

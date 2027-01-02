@@ -759,6 +759,60 @@ test('a debt payment asks for amount, method and date before anything is sent', 
     assert.deepEqual(posts(f)[0].body, { amount: 400, paymentMethod: 'cash', date: '2026-10-08', expectedDebt: 900 });
 });
 
+const debtSums = f => [...f.el('debtPaymentSums').children].map(row => row.textContent.replace(/\s/g, ' '));
+
+test('the payment form names every sum, takes a comma or a dot and never clears a wrong amount', async t => {
+    const f = fixture(t);
+    const exact = { ...DEBT, bookingId: 'SYNTHETIC-2', price: 88.38, originalPrice: 101, discountAmount: 12.62, paidAmount: 50, debtAmount: 38.38, amountScale: 2 };
+
+    withModals(f);    f.transport(async request => (request.method === 'POST' ? response({ success: true }) : debtPage([DEBT, exact])));
+    await f.window.loadDebts();
+    const [whole, kopecks] = f.el('debtsContent').querySelectorAll('.fin-debt-paid');
+    whole.click();
+    assert.deepEqual(debtSums(f), ['До сплати1 000 ₴', 'Внесено100 ₴', 'Залишок900 ₴'], 'whole amounts look as before');
+    // A number field drops the comma in some browsers, and 50,5 would be saved as 505.
+    f.el('debtPaymentAmount').value = '50,5';
+    submitPayment(f);
+    await settle();
+    assert.match(f.el('debtPaymentError').textContent, /цілим числом гривень/);
+    assert.equal(f.el('debtPaymentAmount').value, '50,5');
+    f.window.closeDebtPayment();
+
+    kopecks.click();
+    assert.deepEqual(debtSums(f), ['Було101,00 ₴', 'Знижка−12,62 ₴', 'До сплати88,38 ₴', 'Внесено50,00 ₴', 'Залишок38,38 ₴']);
+    assert.equal(f.el('debtPaymentAmount').value, '38,38');
+    assert.equal(f.el('debtPaymentAmount').inputMode, 'decimal');
+    f.el('debtPaymentMethod').value = 'cash';
+    f.el('debtPaymentDate').value = '2026-10-08';
+    for (const amount of ['12,555', '1e1', '-5', '0,00', 'сто', '38,39', '1 0']) {
+        f.el('debtPaymentAmount').value = amount;
+        submitPayment(f);
+        await settle();
+        assert.notEqual(f.el('debtPaymentError').textContent, '', amount);
+        assert.equal(f.el('debtPaymentAmount').value, amount, 'the typed text stays for correction');
+    }
+    assert.equal(posts(f).length, 0);
+    f.el('debtPaymentAmount').value = '0,01';
+    submitPayment(f);
+    await settle();
+    kopecks.isConnected || f.el('debtsContent').querySelectorAll('.fin-debt-paid')[1].click();
+    f.el('debtPaymentMethod').value = 'cash';
+    f.el('debtPaymentDate').value = '2026-10-08';
+    f.el('debtPaymentAmount').value = '0.01';
+    submitPayment(f);
+    await settle();
+    assert.deepEqual(posts(f).map(request => [request.body.amount, request.body.expectedDebt]), [[0.01, 38.38], [0.01, 38.38]]);
+    assert.notEqual(posts(f)[0].body.requestId, posts(f)[1].body.requestId, 'every opened form is its own payment');
+});
+
+test('amounts keep both kopeck digits and stay short without them', t => {
+    const { formatMoney, formatCompactMoney } = fixture(t).window;
+    const plain = text => text.replace(/\s/g, ' ');
+    assert.deepEqual([4320, 90.9, 88.38, 0.01, 0, '88.40', -12.5].map(formatMoney).map(plain),
+        ['4 320 ₴', '90,90 ₴', '88,38 ₴', '0,01 ₴', '0 ₴', '88,40 ₴', '-12,50 ₴']);
+    assert.equal(plain(formatCompactMoney(88.4)), '88,40 ₴');
+});
+
 test('a changed debt closes the payment form and reloads the list; another failure keeps the form', async t => {
     const f = fixture(t);
 

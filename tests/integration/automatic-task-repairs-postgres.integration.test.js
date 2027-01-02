@@ -1,5 +1,8 @@
 'use strict';
 
+// Covers the bot switched on; tests/telegram-work-off.test.js covers it switched off.
+process.env.TELEGRAM_WORK = 'on';
+
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
@@ -63,7 +66,7 @@ async function quote(services, { eventDate = EVENT_DAY, startTime = null, create
     quoteNumber += 1;
     return (await db.query(
         `INSERT INTO graduation_quotes (quote_number, booking_id, selected_services, status, created_by, event_date, event_start_time, business_context)
-         VALUES ($1, $2, $3::jsonb, 'draft', $4, $5, $6, $7) RETURNING id`,
+         VALUES ($1, $2, $3::jsonb, 'approved', $4, $5, $6, $7) RETURNING id`,
         [`REPAIR-${quoteNumber}`, bookingId, JSON.stringify(services.map(name => ({ name }))), createdBy, eventDate, startTime, businessContext]
     )).rows[0].id;
 }

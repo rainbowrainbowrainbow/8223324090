@@ -31,6 +31,7 @@ const {
 } = require('../services/timelineBusinessScope');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 
+const { isCustomerUpdate, isTelegramWorkOn, requireTelegramWork } = require('../services/telegramWork');
 const log = createLogger('TelegramRoute');
 
 function escapeTelegramHtml(value) {
@@ -267,7 +268,7 @@ router.get('/threads', authenticateToken, requireParkRecords(), async (req, res)
     }
 });
 
-router.post('/notify', authenticateToken, requireParkRecords(), async (req, res) => {
+router.post('/notify', authenticateToken, requireParkRecords(), requireTelegramWork, async (req, res) => {
     try {
         const { text } = req.body;
         if (!text) {
@@ -296,7 +297,7 @@ router.post('/notify', authenticateToken, requireParkRecords(), async (req, res)
     }
 });
 
-router.get('/digest/:date', authenticateToken, requireParkRecords(), async (req, res) => {
+router.get('/digest/:date', authenticateToken, requireParkRecords(), requireTelegramWork, async (req, res) => {
     try {
         const { date } = req.params;
         const result = await buildAndSendDigest(date, req.user);
@@ -313,7 +314,7 @@ router.get('/digest/:date', authenticateToken, requireParkRecords(), async (req,
     }
 });
 
-router.get('/reminder/:date', authenticateToken, requireParkRecords(), async (req, res) => {
+router.get('/reminder/:date', authenticateToken, requireParkRecords(), requireTelegramWork, async (req, res) => {
     try {
         const { date } = req.params;
         const result = await sendTomorrowReminder(date, req.user);
@@ -324,7 +325,7 @@ router.get('/reminder/:date', authenticateToken, requireParkRecords(), async (re
     }
 });
 
-router.post('/ask-animator', authenticateToken, async (req, res) => {
+router.post('/ask-animator', authenticateToken, requireTelegramWork, async (req, res) => {
     try {
         // Keep this route dependency lazy: webhook callbacks and task actions do not
         // need timeline context, and several isolated route consumers mock only
@@ -515,7 +516,11 @@ router.post('/webhook', async (req, res) => {
             ).catch(e => log.error(`Failed to save thread info: ${e.message}`));
         }
 
-        if (await req.app.locals.locationConsoleTelegramWebhook?.(update)) return res.sendStatus(200);
+        // Work commands, buttons, photos and group messages stay unanswered while the bot is off.
+        // Customers keep writing to it: their private texts and ratings go on below.
+        if (!isTelegramWorkOn() && !isCustomerUpdate(update)) return res.sendStatus(200);
+
+        if (isTelegramWorkOn() && await req.app.locals.locationConsoleTelegramWebhook?.(update)) return res.sendStatus(200);
 
         // v7.2: Clawd Bot — handle text commands
         if (update.message && update.message.text && update.message.text.startsWith('/')) {
@@ -969,76 +974,9 @@ router.post('/webhook', async (req, res) => {
                     await answerCallback(id, 'Помилка', { show_alert: true });
                 }
 
-            // v22.18: Auto-order approve/reject
+            // Old messages may still have these buttons. A purchase is approved only on its page, by those who have the right.
             } else if (data.startsWith('order_approve:') || data.startsWith('order_reject:')) {
-                const parts = data.split(':');
-                const action = parts[0];
-                const requestId = safeParseInt(parts[1]);
-                if (!requestId) {
-                    await answerCallback(id, 'Невалідний запит');
-                    return res.sendStatus(200);
-                }
-                try {
-                    const isApprove = action === 'order_approve';
-                    const newStatus = isApprove ? 'approved' : 'rejected';
-                    const actorName = update.callback_query.from?.first_name || 'manager';
-
-                    const updated = await pool.query(
-                        `UPDATE auto_order_requests
-                            SET status = $1, approved_by = $2, updated_at = NOW()
-                          WHERE id = $3
-                            AND status = $4
-                            AND COALESCE(business_context, 'event_genix') = $5
-                          RETURNING *`,
-                        [newStatus, actorName, requestId, 'pending', DEFAULT_BUSINESS_CONTEXT]
-                    );
-                    if (updated.rows.length === 0) {
-                        await answerStaleCallback(id, message, 'Замовлення вже оброблено');
-                        return res.sendStatus(200);
-                    }
-
-                    if (isApprove) {
-                        // Send order to contractor if configured
-                        const orderInfo = await pool.query(`
-                            SELECT aor.*, ws.name AS stock_name, ws.unit, c.telegram_chat_id, c.name AS contractor_name
-                            FROM auto_order_requests aor
-                            JOIN warehouse_stock ws ON ws.id = aor.stock_id
-                             AND COALESCE(ws.business_context, 'event_genix') = COALESCE(aor.business_context, 'event_genix')
-                            LEFT JOIN contractors c ON c.id = aor.contractor_id
-                            WHERE aor.id = $1
-                              AND COALESCE(aor.business_context, 'event_genix') = $2
-                        `, [requestId, DEFAULT_BUSINESS_CONTEXT]);
-
-                        if (orderInfo.rows.length > 0) {
-                            const order = orderInfo.rows[0];
-                            if (order.telegram_chat_id) {
-                                const orderText = `📦 <b>Нове замовлення</b>\n\n`
-                                    + `${order.stock_name}: ${order.quantity} ${order.unit}\n`
-                                    + `Від: Event Genix Park\n`
-                                    + `Затверджено: ${actorName}`;
-                                await sendTelegramMessage(order.telegram_chat_id, orderText, { company: DEFAULT_BUSINESS_CONTEXT }).catch(e => log.warn('Order notify failed', e.message));
-                            }
-                            await pool.query(
-                                `UPDATE auto_order_requests
-                                    SET status = 'ordered'
-                                  WHERE id = $1
-                                    AND COALESCE(business_context, 'event_genix') = $2`,
-                                [requestId, DEFAULT_BUSINESS_CONTEXT]
-                            );
-                        }
-
-                        await answerCallback(id, '✅ Замовлення підтверджено та відправлено!');
-                    } else {
-                        await answerCallback(id, '❌ Замовлення відхилено');
-                    }
-
-                    const emoji = isApprove ? '✅' : '❌';
-                    const label = isApprove ? 'Підтверджено та замовлено' : 'Відхилено';
-                    await editCallbackMessageFinal(message, `${emoji} <b>${label}</b> (${actorName})`, 'order callback');
-                } catch (err) {
-                    log.error('order callback error', err);
-                    await answerCallback(id, 'Помилка', { show_alert: true });
-                }
+                await answerStaleCallback(id, message, 'Тепер це в CRM: «Склад» → «Закупівлі». Нічого не замовлено.');
             }
         }
 
@@ -1086,7 +1024,7 @@ async function handleLeadCapture(update) {
         await sendTelegramMessage(
             update.message.chat.id,
             `👋 Дякуємо за звернення!\nНаш менеджер зв'яжеться з вами найближчим часом.\n\n🎉 <b>${escapeTelegramHtml(companyTexts().brand)}</b>`,
-            { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' }
+            { company: DEFAULT_BUSINESS_CONTEXT, purpose: 'customer', parse_mode: 'HTML' }
         );
     } catch (err) {
         log.error('handleLeadCapture error', err);

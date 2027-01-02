@@ -22,6 +22,10 @@ const MACHINE_SOURCE_TYPES = Object.freeze(['booking', 'recurring', 'attendance'
 const PROTECTED_SOURCE_TYPES = Object.freeze(['ai_draft', 'ai_draft_bundle', 'hermes', 'integration', 'attendance', 'attendance_daily_review']);
 const INTEGRATION_SOURCE_TYPES = Object.freeze(['hermes', 'integration']);
 const AI_SOURCE_TYPES = Object.freeze(['ai_draft', 'ai_draft_bundle']);
+// Read the same way by JavaScript and PostgreSQL. «ai» counts only as a whole word («tasks_ai_draft_commit»):
+// inside a word it is something else, like in «task_checklist_repair», which is work of a person.
+const PROTECTED_MARK_PATTERN = 'attendance|hermes|integration|(^|[^a-z])ai([^a-z]|$)';
+const PROTECTED_MARK_RE = new RegExp(PROTECTED_MARK_PATTERN);
 const AUTOMATION_MARKER_SOURCE_TYPES = Object.freeze([
     'automation',
     'trigger',
@@ -207,7 +211,7 @@ function hasMachineSignal(row = {}) {
         || [...MACHINE_SOURCE_TYPES, ...PROTECTED_SOURCE_TYPES].includes(sourceType)
         || MACHINE_TASK_TYPES.includes(taskType)
         || AI_SOURCE_TYPES.includes(taskType)
-        || /attendance|hermes|integration|ai/.test(sourceModule);
+        || PROTECTED_MARK_RE.test(sourceModule);
 }
 
 function hasHumanCreatedSignal(row = {}) {
@@ -298,9 +302,9 @@ function taskMachineSignalSql(taskAlias = 't') {
         OR LOWER(COALESCE(${taskAlias}.source_type, '')) IN (${listToSql([...MACHINE_SOURCE_TYPES, ...PROTECTED_SOURCE_TYPES])})
         OR LOWER(COALESCE(${taskAlias}.type, '')) IN (${listToSql(MACHINE_TASK_TYPES)})
         OR LOWER(COALESCE(${taskAlias}.type, '')) IN (${listToSql(AI_SOURCE_TYPES)})
-        OR LOWER(COALESCE(${taskAlias}.source_module, '')) ~ '(attendance|hermes|integration|ai)'
-        OR LOWER(COALESCE(${taskAlias}.source_entity_type, '')) ~ '(attendance|hermes|integration|ai)'
-        OR LOWER(COALESCE(${taskAlias}.related_entity_type, '')) ~ '(attendance|hermes|integration|ai)'
+        OR LOWER(COALESCE(${taskAlias}.source_module, '')) ~ '${PROTECTED_MARK_PATTERN}'
+        OR LOWER(COALESCE(${taskAlias}.source_entity_type, '')) ~ '${PROTECTED_MARK_PATTERN}'
+        OR LOWER(COALESCE(${taskAlias}.related_entity_type, '')) ~ '${PROTECTED_MARK_PATTERN}'
     )`;
 }
 
@@ -327,9 +331,9 @@ function taskProtectedKpiSignalSql(taskAlias = 't') {
         OR ${taskIsPersonalSql(taskAlias)}
         OR LOWER(COALESCE(${taskAlias}.source_type, '')) IN (${listToSql(PROTECTED_SOURCE_TYPES)})
         OR LOWER(COALESCE(${taskAlias}.type, '')) IN (${listToSql([...AI_SOURCE_TYPES, 'attendance', 'attendance_daily_review'])})
-        OR LOWER(COALESCE(${taskAlias}.source_module, '')) ~ '(attendance|hermes|integration|ai)'
-        OR LOWER(COALESCE(${taskAlias}.source_entity_type, '')) ~ '(attendance|hermes|integration|ai)'
-        OR LOWER(COALESCE(${taskAlias}.related_entity_type, '')) ~ '(attendance|hermes|integration|ai)'
+        OR LOWER(COALESCE(${taskAlias}.source_module, '')) ~ '${PROTECTED_MARK_PATTERN}'
+        OR LOWER(COALESCE(${taskAlias}.source_entity_type, '')) ~ '${PROTECTED_MARK_PATTERN}'
+        OR LOWER(COALESCE(${taskAlias}.related_entity_type, '')) ~ '${PROTECTED_MARK_PATTERN}'
     )`;
 }
 

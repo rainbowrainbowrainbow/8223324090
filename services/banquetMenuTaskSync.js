@@ -3,6 +3,7 @@
 const { kyivWallTimeToUtc } = require('./kyivWallTime');
 const { isDecidedTaskForDate } = require('./taskAutomationPolicy');
 const { createTask } = require('./taskEngine');
+const { uahText } = require('../utils/financeAmounts');
 
 const MENU_ACTUAL_TASK_TITLE = 'Закрити меню по факту';
 const MENU_ACTUAL_TASK_SOURCE_TYPE = 'booking';
@@ -93,9 +94,9 @@ function bookingActualMenuTaskDescription(booking = {}) {
         `Бронювання: ${cleanText(booking.id, 100) || '—'}`,
         `Подія: ${cleanText(booking.date, 20) || '—'} ${cleanText(booking.time, 20) || ''}`.trim(),
         `Кімната/столик: ${cleanText(booking.room, 120) || '—'}`,
-        `Фактичне меню зараз: ${current} UAH`,
-        minimum > 0 ? `Minimum snapshot: ${minimum} UAH` : null,
-        missing > 0 ? `Різниця до мінімуму: ${missing} UAH` : null,
+        `Фактичне меню зараз: ${uahText(current)} UAH`,
+        minimum > 0 ? `Minimum snapshot: ${uahText(minimum)} UAH` : null,
+        missing > 0 ? `Різниця до мінімуму: ${uahText(missing)} UAH` : null,
         'Після внесення фактичного меню натисніть “Закрити меню по факту” у бронюванні.'
     ];
     return lines.filter(Boolean).join('\n');

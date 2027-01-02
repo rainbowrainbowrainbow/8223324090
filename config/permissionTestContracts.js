@@ -56,6 +56,10 @@ const PAGE_PERMISSION_TEST_CONTRACTS = Object.freeze({
     '/': pageContract('/', { canonicalUrl: '/', directUrl: '/' }),
     '/maysternya-doli': pageContract('/maysternya-doli'),
     '/tasks': pageContract('/tasks'),
+    '/agents': pageContract('/agents', {
+        frontendScenario: 'The menu entry appears only while agents are on for this person, or for a person who may turn them on',
+        backendScenario: 'GET /api/agent-work/v1/status answers for this person; every other address is closed while agents are off'
+    }),
     '/chat': pageContract('/chat'),
     '/chat-settings': pageContract('/chat-settings'),
     '/center': pageContract('/center'),
@@ -307,6 +311,32 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         sensitive: true,
         testFiles: ['tests/task-permissions-parity.test.js']
     }),
+    'agents.use': actionContract('agents.use', {
+        frontendScenario: '«Доручити агенту» on a message and in a task card, and the page of agents',
+        backendScenario: 'POST /api/agent-work/v1/delegations; every action of an agent asks for the rights of its owner and of the person who gave the work',
+        mutation: true, sensitive: true, allowStatus: 202,
+        testFiles: ['tests/integration/agent-work.integration.test.js', 'tests/integration/agent-work-gateway.integration.test.js']
+    }),
+    'agents.manage_team': actionContract('agents.manage_team', {
+        frontendScenario: 'Agents of other people and their unfinished work on the page of agents',
+        backendScenario: 'PATCH /api/agent-work/v1/agents/:id and POST /agents/:id/status for an agent of another person',
+        mutation: true, sensitive: true,
+        testFiles: ['tests/integration/agent-work.integration.test.js', 'tests/integration/agent-work-gateway.integration.test.js'],
+        notes: 'Does not open a task this person may not see.'
+    }),
+    'agents.approve_critical': actionContract('agents.approve_critical', {
+        frontendScenario: 'The button «Погодити» of a critical action',
+        backendScenario: 'POST /api/agent-work/v1/approvals/:id/decision for money, rights, deletion and messages to the outside',
+        mutation: true, sensitive: true,
+        testFiles: ['tests/integration/agent-work-gateway.integration.test.js'],
+        notes: 'Checked again at the moment the action is done.'
+    }),
+    'agents.settings.manage': actionContract('agents.settings.manage', {
+        frontendScenario: 'Settings and the safety journal on the page of agents',
+        backendScenario: 'PUT /api/agent-work/v1/settings, GET /audit and GET /safety',
+        mutation: true, sensitive: true,
+        testFiles: ['tests/integration/agent-work.integration.test.js']
+    }),
     'tasks.bulk': actionContract('tasks.bulk', {
         backendScenario: 'multi-id POST /api/tasks/bulk guard',
         mutation: true,
@@ -408,6 +438,21 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     // access-fix:legacy-roles — begin
     ...legacyRoleActionContracts(),
     // access-fix:legacy-roles — end
+    'warehouse.procurement.manage': actionContract('warehouse.procurement.manage', {
+        frontendScenario: 'the tabs «Закупівлі» and «Підрядники» of «Склад» are there for holders only',
+        backendScenario: '/api/contractors, /api/procurement: the administrator, the accountant and the art director 200, a manager 403',
+        mutation: true, sensitive: true, testFiles: ['tests/procurement-access.test.js', 'tests/integration/park-procurement-access.integration.test.js']
+    }),
+    'warehouse.procurement.prices': actionContract('warehouse.procurement.prices', {
+        frontendScenario: 'without it the forms of suppliers, needs and purchases have no sums',
+        backendScenario: 'prices of suppliers and purchases are in the answer for holders only; the administrator still gets no other sum of the CRM',
+        mutation: true, sensitive: true, testFiles: ['tests/procurement-access.test.js', 'tests/integration/suppliers.integration.test.js']
+    }),
+    'warehouse.procurement.approve': actionContract('warehouse.procurement.approve', {
+        frontendScenario: 'the state of verification in a supplier card is changed by holders only',
+        backendScenario: 'POST /api/contractors/:id/verification: creator and director 200, an administrator with procurement rights 403',
+        mutation: true, sensitive: true, testFiles: ['tests/integration/suppliers.integration.test.js', 'tests/integration/procurement-orders.integration.test.js']
+    }),
     'events.unscoped.view': actionContract('events.unscoped.view', {
         frontendScenario: 'no screen reads the event queue',
         backendScenario: 'events whose business is unknown are listed, counted and retried for the creator only',

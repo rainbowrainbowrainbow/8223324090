@@ -21,6 +21,7 @@ const { requirePlaywright, routeMockedApi, businessProfilePayload, createStaticS
             localStorage.setItem('pzp_crm_business_context', 'event_genix');
             localStorage.setItem('pzp_crm_business_context_user', String(user.id));
         }, SMOKE_USER);
+        await context.addInitScript(() => { window.TELEGRAM_WORK_ENABLED = true; });
         const page = await context.newPage();
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));

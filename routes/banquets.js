@@ -2,6 +2,7 @@
 
 const { isDeepStrictEqual } = require('node:util');
 const router = require('express').Router();
+const { pool } = require('../db');
 const { authenticateToken, canUseAction, requireAction } = require('../middleware/auth');
 const { validateDate, validateId, validateBanquetCreationContext } = require('../services/booking');
 const {
@@ -27,6 +28,7 @@ const {
     loadBanquetGroupByBookingId,
     loadBanquetGroupById,
     updateBanquetBookingSet,
+    updateBanquetGraduation,
     updateBanquetGuestArrival
 } = require('../services/banquetGroups');
 const { AdmissionTicketError } = require('../services/admissionTickets');
@@ -43,6 +45,7 @@ const {
     idempotencyKeyFromInput
 } = require('../services/banquetCancellation');
 const { shapeBanquetGroupForRevenueAccess } = require('../services/revenueAccessPolicy');
+const { keepCopiedSums } = require('../services/hiddenSums');
 const { createLogger } = require('../utils/logger');
 const { isBookingSubstitutionGuard, bookingSubstitutionConflict } = require('../services/staffSubstitutionBooking');
 const { isAfishaSubstitutionConflict } = require('../services/afishaBirthdaySlots');
@@ -50,6 +53,7 @@ const { isAfishaSubstitutionConflict } = require('../services/afishaBirthdaySlot
 const log = createLogger('Banquets');
 
 router.use(authenticateToken);
+router.use(require('../services/bookingFieldAccess').installSavedBookingAccess);
 
 function parsePositiveInteger(value) {
     const text = String(value || '').trim();
@@ -325,7 +329,8 @@ router.post('/from-source/member-booking', async (req, res) => {
         if (!banquetContext) return;
         const result = await createMemberBookingFromSourceBooking({
             sourceBookingId,
-            memberBooking: req.body?.booking || req.body?.memberBooking || req.body?.member_booking,
+            memberBooking: await keepCopiedSums(pool, req.body?.booking || req.body?.memberBooking || req.body?.member_booking,
+                { user: req.user, businessContext }),
             role: req.body?.role,
             businessContext,
             user: req.user,
@@ -352,7 +357,8 @@ router.post('/from-source/activity-booking', async (req, res) => {
             expectedMode: 'new'
         });
         if (!banquetContext) return;
-        const activityBooking = req.body?.booking || req.body?.activityBooking || req.body?.activity_booking;
+        const activityBooking = await keepCopiedSums(pool, req.body?.booking || req.body?.activityBooking || req.body?.activity_booking,
+            { user: req.user, businessContext });
         const linkedBookings = Array.isArray(req.body?.linkedBookings)
             ? req.body.linkedBookings
             : (Array.isArray(req.body?.linked) ? req.body.linked : []);
@@ -389,6 +395,8 @@ router.put('/:groupId/booking-set', requireAction('edit_booking'), async (req, r
             packageOwnerBookingId: packageOwnerAliases.packageOwnerBookingId,
             packageOwnerPatch: packageOwnerAliases.packageOwnerPatch,
             activities: req.body?.activities,
+            removedActivityIds: req.body?.removedActivityIds,
+            shownParts: req.body?.shownParts,
             expectedGroupUpdatedAt: req.body?.expectedGroupUpdatedAt || req.body?.expected_group_updated_at,
             businessContext,
             user: req.user
@@ -396,6 +404,33 @@ router.put('/:groupId/booking-set', requireAction('edit_booking'), async (req, r
         return res.json(result);
     } catch (err) {
         if (!(err instanceof BanquetGroupError)) log.error('PUT /banquets/:groupId/booking-set error', err);
+        return sendWriteError(res, err);
+    }
+});
+
+router.put('/:groupId/graduations/:bookingId', requireAction('edit_booking'), async (req, res) => {
+    try {
+        const { groupId, bookingId } = req.params;
+        if (!validateId(groupId) || !validateId(bookingId)) {
+            return res.status(400).json({ success: false, error: 'Invalid booking or group ID' });
+        }
+        const businessContext = timelineContextFromRequest(req);
+        if (!requireTimelineContext(req, res, businessContext)) return;
+        if (!requireTimelineAction(req, res, businessContext, 'edit')) return;
+        return res.json(await updateBanquetGraduation({
+            groupId,
+            bookingId,
+            graduationEdit: req.body?.graduationEdit,
+            updatedAtVersion: req.body?.updatedAtVersion,
+            updatedAt: req.body?.updatedAt,
+            businessContext,
+            user: req.user
+        }));
+    } catch (err) {
+        if (!(err instanceof BanquetGroupError)) log.error('PUT /banquets/:groupId/graduations/:bookingId error', err);
+        if (err.code === 'BANQUET_GRADUATION_VERSION_CONFLICT') {
+            return res.status(409).json({ success: false, conflict: true, code: err.code, error: err.message, currentData: err.details.currentData });
+        }
         return sendWriteError(res, err);
     }
 });
@@ -462,7 +497,8 @@ router.post('/:groupId/activity-booking', async (req, res) => {
         if (!validateId(sourceBookingId)) {
             return res.status(400).json({ success: false, error: 'Invalid source booking ID' });
         }
-        const activityBooking = req.body?.booking || req.body?.activityBooking || req.body?.activity_booking;
+        const activityBooking = await keepCopiedSums(pool, req.body?.booking || req.body?.activityBooking || req.body?.activity_booking,
+            { user: req.user, businessContext });
         const linkedBookings = Array.isArray(req.body?.linkedBookings)
             ? req.body.linkedBookings
             : (Array.isArray(req.body?.linked) ? req.body.linked : []);
@@ -493,7 +529,8 @@ router.post('/:groupId/member-booking', async (req, res) => {
         const result = await createMemberBookingInBanquetGroup({
             groupId,
             sourceBookingId: req.body?.sourceBookingId || req.body?.source_booking_id,
-            memberBooking: req.body?.booking || req.body?.memberBooking || req.body?.member_booking,
+            memberBooking: await keepCopiedSums(pool, req.body?.booking || req.body?.memberBooking || req.body?.member_booking,
+                { user: req.user, businessContext }),
             role: req.body?.role,
             businessContext,
             user: req.user

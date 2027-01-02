@@ -1608,6 +1608,16 @@
                         <input type="text" id="pf-serving-unit" placeholder="порція / шт / 100 г / склянка">
                     </div>
                     <div class="form-field product-kitchen-fields hidden">
+                        <label for="pf-portion-step">Порції в замовленні</label>
+                        <select id="pf-portion-step" aria-describedby="pf-portion-hint">
+                            <option value="1">Лише цілі: 1, 2, 3</option>
+                            <option value="0.5">Можна половинки: 0,5 або 1,5</option>
+                            <option value="0.25">Можна чверті: 0,25 або 0,75</option>
+                            <option value="0.1">На вагу або обʼєм: крок 0,1</option>
+                        </select>
+                        <small id="pf-portion-hint" class="product-portion-hint" aria-live="polite"></small>
+                    </div>
+                    <div class="form-field product-kitchen-fields hidden">
                         <label for="pf-price-variant-note">Варіанти / ціна</label>
                         <textarea id="pf-price-variant-note" placeholder="Наприклад: 250/500 мл — 80/140 грн або 30 см / 40 см"></textarea>
                     </div>

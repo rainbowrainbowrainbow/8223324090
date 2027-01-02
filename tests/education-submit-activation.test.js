@@ -25,6 +25,20 @@ test('education validation refresh preserves the pressed submit text node when t
     assert.equal(button.firstChild, pressedNode, 'Replacing a pressed text node loses WebKit native click');
     assert.equal(button.disabled, false);
 });
+test('the park form also keeps the pressed submit text node, so the first press in Safari saves', () => {
+    const { context, button, state } = form();
+    context.isEducationTimelineBookingMode = () => false;
+    button.textContent = 'Зберегти зміни';
+    const pressedNode = button.firstChild;
+    context.updateBookingSubmitState(); context.updateBookingSubmitState();
+    assert.equal(button.firstChild, pressedNode, 'Replacing a pressed text node loses WebKit native click');
+    state.canSubmit = false;
+    context.updateBookingSubmitState();
+    assert.equal(button.textContent, 'Показати що заповнити');
+    state.canSubmit = true;
+    context.updateBookingSubmitState();
+    assert.equal(button.textContent, 'Зберегти зміни');
+});
 test('education validation still updates incomplete and restored labels', () => {
     const { context, button, state } = form(); state.canSubmit = false;
     context.updateBookingSubmitState(); assert.equal(button.textContent, 'Показати що заповнити');

@@ -214,6 +214,16 @@ test('actual awaiting menu sync creates exactly one linked active task and skips
     assert.deepEqual(outboxQueries, [{ sql: TELEGRAM_ASSIGNMENT_LOOKUP, params: [task.id, task.owner_user_id] }]);
 });
 
+test('the actual menu task names sums to the kopeck and whole sums as before', async () => {
+    const sums = async positionsSubtotal => {
+        const db = new FakeTaskDb();
+        await syncBanquetActualMenuTask(db, actualBooking({ positionsSubtotal }), { businessContext: 'event_genix', actor: { username: 'olena', id: 7 } });
+        return db.tasks[0].description.match(/[\d,.]+ UAH/g);
+    };
+    assert.deepEqual(await sums(1900), ['1900 UAH', '2500 UAH', '600 UAH']);
+    assert.deepEqual(await sums(1590.9), ['1590,90 UAH', '2500 UAH', '909,10 UAH']);
+});
+
 test('actual awaiting menu sync is idempotent, closes duplicates, and reschedules on booking time change', async () => {
     const db = new FakeTaskDb();
     const booking = actualBooking();

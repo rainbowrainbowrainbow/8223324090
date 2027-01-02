@@ -10,6 +10,7 @@ window.BookingPriceControls = (() => {
     let offer = null;
     let previousHost = null;
     let partyBooking = null;
+    let unseenKitchen = 0;
     let pending = 0;
 
     function reset() {
@@ -17,6 +18,7 @@ window.BookingPriceControls = (() => {
         lastKey = '';
         pending++;
         previousHost = partyBooking = null;
+        unseenKitchen = 0;
         if (el('bookingPartyMove')) { el('bookingPartyMove').hidden = true; el('bookingPartyMove').open = false; }
         quote = offer = null;
         if (el('bookingPromoCode')) { el('bookingPromoCode').value = ''; delete el('bookingPromoCode').dataset.removed; }
@@ -118,7 +120,8 @@ window.BookingPriceControls = (() => {
         const candidate = {
             code: el('bookingPromoCode').value.trim().toUpperCase(),
             customerId: customerId || null, bookingId: AppState.editingBookingId || null,
-            originalPrice: multiple ? eligiblePrice + fee + (activityIndex === 0 ? excluded : 0) : total, eligiblePrice,
+            originalPrice: multiple ? eligiblePrice + fee + (activityIndex === 0 ? excluded : 0) : total + unseenKitchen,
+            eligiblePrice,
             category: program.category === 'masterclass' ? 'workshop' : 'party'
         };
         const key = JSON.stringify([candidate, program.id, activityIndex, total]);
@@ -137,7 +140,8 @@ window.BookingPriceControls = (() => {
         const current = ++pending;
         message('Перевіряємо умови…');
         try {
-            const response = await fetch(API_BASE + '/loyalty/promos/quote', {
+            // The code belongs to the company of the booking, not to the main company of the person.
+            const response = await fetch(timelineApiUrl(API_BASE + '/loyalty/promos/quote'), {
                 method: 'POST', headers: getTimelineAuthHeaders(), body: JSON.stringify(offer.candidate)
             });
             const data = await response.json();
@@ -157,6 +161,8 @@ window.BookingPriceControls = (() => {
         renderBookingPackageSummary();
     }
     async function restore(booking) {
+        // The server counts a discount from the whole booking, also when its kitchen is not on the screen.
+        unseenKitchen = getBookingFormData().kitchenEnabled ? 0 : BookingFormParts.storedKitchenTotal(booking);
         if (booking.extraData?.partyId && !BookingDrawerState.banquetEditContext && el('bookingPartyMove')) {
             partyBooking = booking;
             el('bookingPartyMove').hidden = false;
@@ -189,7 +195,8 @@ window.BookingPriceControls = (() => {
             if (quote || AppState.editingBookingId && !offer.candidate.code && el('bookingPromoCode')?.dataset.removed) {
                 booking.promoCode = offer.candidate.code;
                 if (offer.activityIndex) booking.promoActivityIndex = offer.activityIndex;
-                if (quote) booking.promoExpectedPrice = Number(quote.finalPrice);
+                // Without the sums of the booking the form counted from the catalogue: the server keeps the agreed price.
+                if (quote && !(typeof bookingAgreedSumHidden === 'function' && bookingAgreedSumHidden())) booking.promoExpectedPrice = Number(quote.finalPrice);
             }
         }
     }

@@ -143,6 +143,15 @@ test('owner recovery can send exact cabinet lifecycle actions while operational 
     assert.throws(() => context.assertCrmBusinessWritableRequest('/api/organizations/businesses/7/configuration', 'DELETE'), denied);
 });
 
+test('in the combined view a person may still arrange the own dashboard', () => {
+    const { context } = loadApi(readyUser(null, { allowed: [], overrides: { membershipMode: 'membership', accessContext: { status: 'unavailable' } } }));
+    assert.equal(context.getCrmBusinessScope().readOnly, true);
+    for (const path of ['/api/dashboard/pages', '/api/dashboard/pages/view']) {
+        assert.doesNotThrow(() => context.assertCrmBusinessWritableRequest(`${path}?businessContext=dar`, 'PUT'));
+    }
+    assert.throws(() => context.assertCrmBusinessWritableRequest('/api/dashboard/config', 'PUT'), error => error.payload?.code === 'business_scope_read_only');
+});
+
 test('server membership policy permits lower-role Dar and custom businesses without a Park grant', () => {
     for (const business of ['dar', 'fixture_custom']) {
         const user = readyUser(business, { role: 'animator', allowed: [business] });

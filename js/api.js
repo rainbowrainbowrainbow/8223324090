@@ -1155,7 +1155,7 @@ function getLegacyBusinessSurfaceAvailability(surface = 'catalogs') {
     const ready = Boolean(user && profile?.accessContext?.status === 'ready'
         && user.accessContext?.status === 'ready'
         && profile.activeBusinessId === scope.activeContext);
-    const recovered = ['certificates', 'art'].includes(key)
+    const recovered = ['certificates', 'art', 'contractors_procurement'].includes(key)
         && profile?.activeProfile?.legacySurfaces?.[key]?.available === true;
     const parkCatalogs = key === 'catalogs' && profile?.membershipMode === 'membership'
         && profile?.activeProfile?.modules?.source === 'business_registry'
@@ -2017,6 +2017,9 @@ const CRM_BUSINESS_SCOPE_WRITE_EXEMPT_PATHS = new Set([
     '/api/auth/security/revoke-sessions',
     '/api/auth/impersonate',
     '/api/auth/log-action',
+    // The pages of the dashboard belong to the person; the address names the business they are for.
+    '/api/dashboard/pages',
+    '/api/dashboard/pages/view',
     '/auth/login',
     '/auth/refresh',
     '/auth/logout',
@@ -3180,9 +3183,9 @@ async function apiUpdateBanquetGuestArrival(groupId, guestArrivalTime, updatedAt
     }
 }
 
-async function apiUpdateBooking(id, booking) {
+async function apiUpdateBooking(id, booking, path = `/bookings/${id}`) {
     try {
-        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(`/bookings/${id}`)}`, {
+        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(path)}`, {
             method: 'PUT',
             headers: getTimelineAuthHeaders(),
             body: JSON.stringify(timelineApiPayload(booking))
@@ -3587,6 +3590,7 @@ async function apiGetStatsTrends(period = 'month') {
 }
 
 async function apiTelegramNotify(text) {
+    if (!window.TELEGRAM_WORK_ENABLED) return { success: false, reason: 'telegram_off' };
     try {
         const response = await apiNetworkFetch(`${API_BASE}/telegram/notify`, {
             method: 'POST',

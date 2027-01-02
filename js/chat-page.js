@@ -579,6 +579,7 @@
 
     // Six cells per WebP strip. A content hash in each URL keeps immutable caches valid.
     // The first four strips cover quick reactions, the first six cover the opening panel.
+    // Optional column indices reuse intact artwork when some cells belong to earlier strips.
     var EMOJI_SHEETS = [
         ['dac52ed4bf94', '👍 👎 ❤️ 😂 🙂 🙏'],
         ['7c40f0f96d4d', '😮 😢 🤝 🎉 ✅ 🔥'],
@@ -587,7 +588,7 @@
         ['ee1935a23f65', '😎 😘 😴 🧐 😱 😡'],
         ['6e2ea7459a31', '😍 😮‍💨 🥵 🤔 🥹 🫶'],
         ['d92b685901de', '🎂 🎤 ⏰ 💡 🕔 😃'],
-        ['942990413153', '😄 😁 😆 😅 🤣 ⚽'],
+        ['32b34dde8d01', '😄 😁 😆 😅 🤣'],
         ['ea24c58f4dcc', '🙃 😉 😊 😇 🥰 🤩'],
         ['613c2084759b', '😗 😚 😙 😋 😛 😜'],
         ['6012dcc8dd96', '🤪 😝 🤑 🤗 🤭 🤫'],
@@ -595,15 +596,15 @@
         ['8369f9fced0d', '😌 😔 😪 🤤 😷 🤒'],
         ['445e04e60acf', '🤕 🤢 🤮 🤧 🥶 🥴'],
         ['82b0e07b5820', '😵 🤯 🤠 🥳 🤓 😕'],
-        ['14459277c845', '😟 🙁 ☹️ 🍎 😯 😲'],
+        ['3e0b00c7bd5d', '😟 🙁 ☹️ 😯 😲', [0, 1, 2, 4, 5]],
         ['a6f987b6f552', '😳 🥺 😦 😧 😨 😰'],
-        ['2c850c095adb', '😥 😀 😭 😖 😣 😞'],
+        ['b184a14f93c7', '😥 😭 😖 😣 😞', [0, 2, 3, 4, 5]],
         ['27630f447b7a', '😓 😩 😫 🥱 😤 😠'],
         ['cb5e9ba13fb7', '🤬 😈 👿 💀 ☠️ 💩'],
         ['8cc10d319fd6', '🤡 👹 👺 👻 👽 👾'],
         ['fd4587c3485d', '🤖 🫠 🫣 🥲 🫢 🫥'],
         ['e5518b2a4938', '🫨 🥸 😵‍💫 🙄 👊 ✊'],
-        ['a7bf87de4a38', '🤛 🤜 🙌 👐 🤲 🐶'],
+        ['9495826b7d0c', '🤛 🤜 🙌 👐 🤲'],
         ['f8f8f01a40d0', '✍️ 💅 🤳 💪 🦾 🦿'],
         ['f053e35c00c6', '👈 👉 ☝️ 👆 🖕 👇'],
         ['8af995385510', '✌️ 🤞 🖖 🤘 🤙 🖐️'],
@@ -638,7 +639,8 @@
         ['0b5c7fee2956', '🎨 🎵 🎶 🎸 🎹 🎺'],
         ['3d830872f10d', '🎈 🎁 🎙️ 🎡 🎢 🎪'],
         ['b62be498f321', '🪩 🎀 🧸 💐 💃 🎬'],
-        ['7d7cc5a8b845', '🎟️ 🥁 🕺 📸 🔊']
+        ['7d7cc5a8b845', '🎟️ 🥁 🕺 📸 🔊'],
+        ['18b1022dbfde', '😀 🐶 🍎 ⚽', [2, 3, 4, 5]]
     ];
     // Keep standard Unicode on the wire and in copied text.
     var FEATURED_EMOJI = {
@@ -661,7 +663,7 @@
     var _emojiRequests = new Set();
     EMOJI_SHEETS.forEach(function (row, sheet) {
         row[1].split(' ').forEach(function (emoji, i) {
-            _emojiCells.set(emoji.replace(/\uFE0F/g, ''), { sheet: sheet, x: i });
+            _emojiCells.set(emoji.replace(/\uFE0F/g, ''), { sheet: sheet, x: row[2] ? row[2][i] : i });
         });
     });
 
@@ -674,6 +676,8 @@
             var style = document.documentElement.style;
             style.setProperty('--chat-sheet-' + sheet, 'url("' + image.src + '")');
             style.setProperty('--chat-ink-' + sheet, 'transparent');
+            style.setProperty('--chat-size-' + sheet, '1em');
+            style.setProperty('--chat-clip-' + sheet, 'hidden');
             style.setProperty('--chat-draft-' + sheet, 'visible');
         };
         image.onerror = function () { _emojiRequests.delete(sheet); };
@@ -688,6 +692,7 @@
         if (deferredButton) deferredButton.dataset.emojiSheet = cell.sheet;
         else _loadEmojiSheet(cell.sheet);
         return '<span class="chat-emoji-art" style="background-image:var(--chat-sheet-' + cell.sheet +
+            ');--emoji-size:var(--chat-size-' + cell.sheet + ');--emoji-clip:var(--chat-clip-' + cell.sheet +
             ');background-position:' + cell.x * 20 + '% 0;color:var(--chat-ink-' +
             cell.sheet + ',inherit)">' + _esc(emoji) + '</span>';
     }
@@ -847,6 +852,7 @@
     // Theme «Призма»: SoundEngine/SoundPolicy decide (mapping, priority, dedupe).
     // The chat page only reports what happened and whether the conversation is on screen.
     function _isViewingChannel(channelId) {
+        if (window.ChatSideFrame && !window.ChatSideFrame.isShown()) return false; // the column is closed
         return !!(_currentChannel && String(channelId) === String(_currentChannel.id)
             && document.hasFocus() && document.visibilityState === 'visible');
     }
@@ -933,7 +939,8 @@
         if (_chatActionError && !['GET', 'HEAD'].includes(String(method).toUpperCase())) {
             throw new Error(_chatActionError);
         }
-        var opts = { method: method, headers: _headers() };
+        // After «back» a browser takes answers from its memory without asking, and the chat would show yesterday's cards.
+        var opts = { method: method, headers: _headers(), cache: 'no-cache' };
         var epoch = _chatContextEpoch;
         var scope = _chatScopeKey();
         var session = typeof captureApiAuthSessionSnapshot === 'function' ? captureApiAuthSessionSnapshot() : null;
@@ -2133,7 +2140,8 @@
                     sessionStorage.setItem('crm:resume-chat', /^[1-9]\d*$/.test(id) ? id : 'inbox');
                 } catch {}
             }
-            window.location.href = '/';
+            if (window.ChatSideFrame) window.ChatSideFrame.signedOut();
+            else window.location.href = '/';
             return;
         }
         _currentUserId = String(verified.id || verified.userId);
@@ -3065,6 +3073,7 @@
         input.setSelectionRange(newPos, newPos);
         input.focus();
         _autoGrow(input);
+        _composerSaveSoon();
     }
 
     // Reply close
@@ -4543,11 +4552,19 @@
         var channel = _currentChannel || {};
         return {
             isDm: !!channel.isDm,
+            canPurchase: typeof canAccess === 'function' && canAccess('warehouse.procurement.manage') && getLegacyBusinessSurfaceAvailability('contractors_procurement').available,
             readOnly: channel.type === 'crm',
             canModerate: typeof canAccess === 'function' && canAccess('chat.messages.moderate'),
-            writeBlocked: _ownMuteUntil[channel.id] > Date.now()
+            writeBlocked: _ownMuteUntil[channel.id] > Date.now(),
+            canDelegate: _canDelegate
         };
     }
+
+    // «Доручити агенту» (js/agent-delegate.js) is offered only after the server has said that agents are on for this person.
+    var _canDelegate = false;
+    window.addEventListener('chat:channel-selected', function () {
+        if (window.AgentWork) window.AgentWork.available('chat_message').then(function (ready) { _canDelegate = ready; });
+    });
 
     function _messageActions(msgEl) {
         return ChatUiHelpers.messageMenuActions({
@@ -4555,7 +4572,8 @@
             isOwn: msgEl.classList.contains('own'),
             isDeleted: msgEl.classList.contains('is-deleted'),
             isForwarded: msgEl.dataset.forwarded === '1',
-            hasThread: !!msgEl.querySelector('.chat-thread-badge')
+            hasThread: !!msgEl.querySelector('.chat-thread-badge'),
+            fitsBooking: typeof ChatToBooking !== 'undefined' && ChatToBooking.fits(msgEl)
         }, _messageMenuChat());
     }
 
@@ -4732,8 +4750,17 @@
                 case 'readers':
                     _showMessageReaders(_contextMsg.id);
                     break;
+                case 'purchase-need':
+                    if (_contextMsg) window.location.assign('/warehouse#needs/message-' + _contextMsg.id);
+                    break;
                 case 'create-task':
                     if (_contextMsg) _createAITaskFromMsg(_contextMsg, _contextMsg.el);
+                    break;
+                case 'to-booking':
+                    ChatToBooking.open(_contextMsg.id, _contextMsg.el);
+                    break;
+                case 'delegate-agent':
+                    if (_contextMsg) void window.AgentWork.openDelegate({ source: { kind: 'chat_message', id: String(_contextMsg.id) } });
                     break;
                 case 'select':
                     if (_selection) _selection.start(_contextMsg.el);
@@ -5109,7 +5136,7 @@
 
     function _forwardPreviewText(el) {
         var contentEl = el && el.querySelector('.chat-bubble-content');
-        var text = contentEl ? contentEl.textContent.slice(0, 200) : '';
+        var text = contentEl ? _previewPrefix(contentEl.textContent, 200) : '';
         var fileName = el && el.dataset.hasFile === '1' ? (el.dataset.fileName || 'Файл') : '';
         return fileName ? '📎 ' + fileName + (text && text.indexOf(fileName) === -1 ? ' — ' + text : '') : text;
     }
@@ -5145,7 +5172,7 @@
                     '<div class="chat-forward-quote">' + _esc(_forwardPreviewText(one.el)) + '</div>'
                 : '<div class="chat-forward-from"><b>' + ChatSelection.messagesText(messages.length) + '</b>, у тому самому порядку</div>' +
                     '<div class="chat-forward-quote">' + messages.slice(0, 3).map(function (message) {
-                        return _esc(message.name + ': ' + (_forwardPreviewText(message.el) || message.text || 'стікер').replace(/\s+/g, ' ').slice(0, 60));
+                        return _esc(message.name + ': ' + _previewPrefix((_forwardPreviewText(message.el) || message.text || 'стікер').replace(/\s+/g, ' '), 60));
                     }).join('<br>') + (messages.length > 3 ? '<br>…' : '') + '</div>';
         }
         if (search) search.value = '';
@@ -5938,12 +5965,18 @@
     // A long message is cut around the match, otherwise the match may not be seen at all.
     function _searchExcerptHtml(content, query) {
         var text = String(content || '').replace(/\s+/g, ' ');
-        var at = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
-        if (at < 0) return _esc(text.slice(0, 120));
-        var from = Math.max(0, at - 20);
-        return (from ? '…' : '') + _esc(text.slice(from, at)) +
-            '<mark>' + _esc(text.slice(at, at + query.length)) + '</mark>' +
-            _esc(text.slice(at + query.length, at + query.length + 100));
+        var folded = text.toLowerCase();
+        var needle = query ? query.toLowerCase() : '';
+        var at = needle ? folded.indexOf(needle) : -1;
+        if (at < 0) return _esc(_previewPrefix(text, 120));
+        // A lowercase match can have different UTF-16 offsets (İ becomes i + combining dot).
+        var expanded = folded.length !== text.length;
+        var start = _previewBoundary(text, at, false, expanded);
+        var end = _previewBoundary(text, at + needle.length, true, expanded);
+        var from = _previewBoundary(text, Math.max(0, start - 20));
+        return (from ? '…' : '') + _esc(text.slice(from, start)) +
+            '<mark>' + _esc(text.slice(start, end)) + '</mark>' +
+            _esc(_previewPrefix(text.slice(end), 100));
     }
 
     function _createSearchHit(hit, query) {
@@ -7455,7 +7488,10 @@
         }
 
         // Focus input. On a touch screen it would open the keyboard over the messages: the person taps the box.
-        if (inputEl && !_isTouchScreen()) inputEl.focus();
+        // Beside a working page it would take the keyboard from the form there.
+        if (!window.ChatSideFrame || window.ChatSideFrame.wantsFocus()) {
+            if (inputEl && !_isTouchScreen()) inputEl.focus();
+        }
 
         // Check if user has active mute in this channel (covers page reload)
         _checkAndShowMuteOverlay();
@@ -9995,7 +10031,7 @@
             var item = document.createElement('div');
             item.className = 'chat-slash-item';
             item.innerHTML = '<span class="chat-slash-cmd">/' + _esc(t.shortcut) + '</span>' +
-                '<span class="chat-slash-preview">' + _esc((t.content || '').slice(0, 50)) + '</span>';
+                '<span class="chat-slash-preview">' + _esc(_previewPrefix(t.content || '', 50)) + '</span>';
             item.addEventListener('click', function () {
                 if (t.builtin === 'create') {
                     _showCreateTemplate();
@@ -10389,6 +10425,8 @@
     var _lastNotice = { text: '', at: 0 };
     function _showIncomingNotice(channelId, messageId, mention, sender, forwarded) {
         if (document.visibilityState !== 'visible' || typeof showNotification !== 'function') return;
+        // Beside a working page the open conversation is in sight: its new message needs no banner.
+        if (window.ChatSideFrame && _isOpenChannel(channelId)) return;
         var channel = _findChannel(channelId);
         if (!mention && channel && channel.muted) return;
         var key = messageId == null ? null : 'chat:' + channelId + ':' + messageId;
@@ -12056,9 +12094,84 @@
         return '';
     }
 
+    // Preview limits are UTF-16 offsets. Keep flags, modifiers and joined emoji together.
+    function _previewBoundary(text, offset, roundUp, folded) {
+        if (offset <= 0) return 0;
+        if (!folded && offset >= text.length) return text.length;
+        // Iterate in source order. WebKit's containing() can cross an exact boundary before emoji.
+        var cursor = 0;
+        for (var part of _previewSegments(text)) {
+            cursor += folded ? part.segment.toLowerCase().length : part.segment.length;
+            if (cursor >= offset) {
+                return part.index + (cursor === offset || roundUp ? part.segment.length : 0);
+            }
+        }
+        return text.length;
+    }
+
+    function* _previewSegments(text) {
+        if (_graphemes) {
+            yield* _graphemes.segment(text);
+            return;
+        }
+        var segment = '';
+        var index = 0;
+        for (var symbol of text) {
+            if (segment && !_joinsPreviewCluster(segment, symbol)) {
+                yield { segment: segment, index: index };
+                index += segment.length;
+                segment = '';
+            }
+            segment += symbol;
+        }
+        if (segment) yield { segment: segment, index: index };
+    }
+
+    // Limited grapheme rules for previews on engines without Intl.Segmenter.
+    function _joinsPreviewCluster(left, right) {
+        if (left === '\r' && right === '\n') return true;
+        if (/\p{Cc}$/u.test(left) || /\p{Cc}/u.test(right)) return false;
+        if (/[\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D\u0E33\u0EB3]/u.test(right)) return true;
+        // Spacing marks, except those with an independent grapheme break.
+        if (/\p{Mc}/u.test(right)) {
+            return !/[\u102B\u102C\u1038\u1062-\u1064\u1067-\u106D\u1083\u1087-\u108C\u108F\u109A-\u109C\u1A61\u1A63\u1A64\uAA7B\uAA7D\u{11720}\u{11721}]/u.test(right);
+        }
+        if (/[\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u0D4E\u{110BD}\u{110CD}\u{111C2}\u{111C3}\u{1193F}\u{11941}\u{11A3A}\u{11A84}-\u{11A89}\u{11D46}\u{11F02}]$/u.test(left)) return true;
+        // A joining control used in Arabic text does not turn the next emoji into part of that word.
+        if (/\p{Extended_Pictographic}/u.test(right)) {
+            return /\p{Extended_Pictographic}[\p{Grapheme_Extend}\p{Emoji_Modifier}]*\u200D$/u.test(left);
+        }
+        if (/\p{Regional_Indicator}/u.test(right)) return /^\p{Regional_Indicator}$/u.test(left);
+        // Consonant clusters linked by virama, including a joiner after the linker.
+        if (/[\u094D\u09CD\u0ACD\u0B4D\u0C4D\u0D4D\u1039]\u200D?$/u.test(left)) {
+            // A linker must be between consonants. Latin letters alongside Indic text stay separate.
+            var consonant = /[क-हक़-य़ॸ-ॿক-নপ-রলশ-হড়ঢ়য়ৰৱક-નપ-રલળવ-હૹକ-ନପ-ରଲଳଵ-ହଡ଼ଢ଼ୟୱక-నప-హౘ-ౚക-ഺက-အ]/u;
+            return consonant.test(left) && consonant.test(right);
+        }
+        // Hangul L, V and T, including precomposed syllables.
+        var a = _previewHangulType(left.charCodeAt(left.length - 1));
+        if (!a) return false;
+        var b = _previewHangulType(right.charCodeAt(0));
+        if (a === 'L') return b === 'L' || b === 'V' || b === 'LV' || b === 'LVT';
+        if (a === 'V' || a === 'LV') return b === 'V' || b === 'T';
+        return b === 'T';
+    }
+
+    function _previewHangulType(code) {
+        if ((code >= 0x1100 && code <= 0x115F) || (code >= 0xA960 && code <= 0xA97C)) return 'L';
+        if ((code >= 0x1160 && code <= 0x11A7) || (code >= 0xD7B0 && code <= 0xD7C6)) return 'V';
+        if ((code >= 0x11A8 && code <= 0x11FF) || (code >= 0xD7CB && code <= 0xD7FB)) return 'T';
+        if (code >= 0xAC00 && code <= 0xD7A3) return (code - 0xAC00) % 28 ? 'LVT' : 'LV';
+        return '';
+    }
+
+    function _previewPrefix(text, max) {
+        return text.length > max ? text.slice(0, _previewBoundary(text, max)) : text;
+    }
+
     function _truncate(str, max) {
         if (!str) return '';
-        return str.length > max ? str.substring(0, max) + '...' : str;
+        return str.length > max ? _previewPrefix(str, max) + '...' : str;
     }
 
     function _debounce(fn, ms) {
@@ -12171,7 +12284,7 @@
                 preview.rel = 'noopener';
                 preview.innerHTML =
                     '<div class="chat-link-preview-body">' +
-                        '<div class="chat-link-preview-title">' + _esc(url.split('/').slice(3).join('/').substring(0, 50) || domain) + '</div>' +
+                        '<div class="chat-link-preview-title">' + _esc(_previewPrefix(url.split('/').slice(3).join('/'), 50) || domain) + '</div>' +
                         '<div class="chat-link-preview-domain">' + _esc(domain) + '</div>' +
                     '</div>';
                 var bubble = link.closest('.chat-bubble-content');
@@ -12754,7 +12867,7 @@
         var mentionPopup = document.getElementById('chatMentionPopup');
         var moreMenu = document.getElementById('chatMoreMenu');
         return window.ChatLayers.create({
-            window: window,
+            window: window.ChatSideFrame ? window.ChatSideFrame.layersWindow() : window,
             layers: [
                 { name: 'search', isOpen: _searchIsOpen, close: function () { _closeSearchBar(true); } },
                 { name: 'selection', isOpen: _isSelecting, close: function () { _selection.stop(); } },

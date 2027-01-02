@@ -2798,7 +2798,7 @@
                 const offer=await apiRequest('/api/loyalty/promos/quote',{method:'POST',headers:apiHeaders(),body:JSON.stringify(input),timeoutMs:PAGE_LOAD_TIMEOUT_MS});
                 if (generation!==promoRequest) return;
                 promoPreview={key:JSON.stringify(input),offer};
-                setText('cashierPromoResult',offer.reason+' Знижка '+offer.discountAmount+' ₴. До оплати '+offer.finalPrice+' ₴. Резерв після створення оплати — 15 хв.');
+                setText('cashierPromoResult',offer.reason+' Знижка '+formatPrice(offer.discountAmount)+'. До оплати '+formatPrice(offer.finalPrice)+'. Резерв після створення оплати — 15 хв.');
                 if (state.saleMode==='catalog_sale') updateCatalogCartSummary();
             } catch(error) { if (generation===promoRequest) setText('cashierPromoResult',paymentUiError(error)); }
         };
@@ -3894,7 +3894,7 @@
         setText('paymentSnapshotTitle', paymentConfirmed ? 'Поточний продаж' : 'Підтвердження грошей');
         setText('internalReceiptLabel', `RCP-${order.id} · ${INTERNAL_RECEIPT_TEXT}`);
         const applied = order.sourceSnapshot?.promotion;
-        setText('cashierPromoReceipt', applied ? (applied.code || 'Лояльність')+' · '+applied.originalPrice+' ₴ − '+applied.discountAmount+' ₴' : '');
+        setText('cashierPromoReceipt', applied ? (applied.code || 'Лояльність')+' · '+formatPrice(applied.originalPrice)+' − '+formatPrice(applied.discountAmount) : '');
         setText('paymentTotalAmount', formatMoneyMinor(order.totalAmountMinor));
         setText('cardExactAmount', formatMoneyMinor(order.totalAmountMinor));
         renderItems(items);

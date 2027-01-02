@@ -63,7 +63,7 @@ test('AC-23: listed routers are guarded by their page capability', () => {
         ['routes/reports.js', /router\.use\(requirePageCapability\('\/reports'\)\)/],
         ['routes/center.js', /router\.use\(requirePageCapability\('\/center', \{ readOnlyRoles: \['accountant'\] \}\)\)/],
         ['routes/designs.js', /router\.use\(requirePageCapability\('\/designs', \{ readOnlyRoles: \['accountant'\] \}\)\)/],
-        ['routes/warehouse.js', /const requireWarehouseManage = requirePageCapability\('\/warehouse', \{ readOnlyRoles: \['accountant'\] \}\)/],
+        ['routes/warehouse.js', /const requireWarehouseManage = requirePageCapability\('\/warehouse', \{ readOnlyRoles: \['accountant', 'art_director'\] \}\)/],
         ['routes/hermes-studio.js', /requirePageCapability\('\/hermes-studio', \{ readOnlyRoles: \['accountant'\] \}\)/],
         ['routes/guardian.js', /pageCapabilityDecision\(req\.user, GUARDIAN_PAGE, req\.method\)/],
         ['routes/art-director.js', /router\.use\(requirePageCapability\('\/art', \{ readOnlyRoles: \['accountant'\] \}\)\)/],
@@ -83,8 +83,9 @@ test('AC-23: router page guards keep today\'s role sets (declared = effective)',
         sorted(['creator', 'director', 'vice_director', 'senior_manager', 'accountant']));
     assert.deepEqual(sorted(allowedRoles('/center', 'page')),
         sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'accountant']));
+    // art_director: buys, so the page is open for reading (docs/access-decisions/ACCESS-2026-12-31-procurement-roles.md).
     assert.deepEqual(sorted(allowedRoles('/warehouse', 'page')),
-        sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin', 'accountant']));
+        sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin', 'accountant', 'art_director']));
     for (const page of ['/sales-funnel', '/center', '/warehouse', '/designs', '/art', '/hermes-studio', '/graduation']) {
         const options = { readOnlyRoles: ['accountant'] };
         assert.equal(pageCapabilityDecision({ role: 'accountant' }, page, 'GET', options).allowed, true, `${page} read`);

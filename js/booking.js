@@ -126,6 +126,11 @@ function bookingPinataField(booking = {}, camelKey, snakeKey) {
     return null;
 }
 
+function pinataServiceSumHidden(booking = {}) {
+    return bookingPinataField(booking, 'pinataMode', 'pinata_mode') === 'client' && booking.price === undefined
+        && booking.clientPinataServicePrice === undefined && booking.client_pinata_service_price === undefined;
+}
+
 function bookingPinataNumberValue(booking = {}) {
     return bookingPinataNumbersHelper()?.valueFromBooking?.(booking) || '';
 }
@@ -506,7 +511,7 @@ function syncPinataModeFields(mode = getPinataModeValue()) {
         if (pinataNumber) pinataNumber.value = '';
         if (pinataFillerNumber) pinataFillerNumber.value = '';
     }
-    if (mode === 'client' && servicePrice && !servicePrice.value) {
+    if (mode === 'client' && servicePrice && !servicePrice.value && !servicePrice.disabled) {
         servicePrice.value = String(getClientPinataDefaultPrice());
     }
     if (mode !== 'client') {
@@ -536,6 +541,7 @@ function resetPinataModeFields() {
     }
     const servicePrice = document.getElementById('clientPinataServicePrice');
     if (servicePrice) servicePrice.value = '';
+    closeHiddenSumField(servicePrice, false);
     const serviceNote = document.getElementById('clientPinataServiceNote');
     if (serviceNote) serviceNote.value = '';
     document.getElementById('pinataModeSection')?.classList.add('hidden');
@@ -551,6 +557,7 @@ const BookingPackageState = {
     editIndex: null,
     catalogFilter: 'all',
     catalogEditing: null,
+    portionHint: null,
     catalogInsight: null,
     catalogInsightNudgeTimer: null,
     catalogProductsLoading: false,
@@ -761,6 +768,24 @@ function bookingCommentTypeForBooking(booking = {}) {
     return 'internal';
 }
 
+// What this form lets a person see and change. The rest of the party stays as it was saved.
+function bookingFormShownParts(formData = {}) {
+    return {
+        programme: Boolean(formData.hasEvent || formData.roomReservation),
+        kitchen: Boolean(formData.kitchenEnabled),
+        comment: bookingCommentTypeForFormData(formData)
+    };
+}
+
+const BOOKING_SECOND_HOST_FIELDS = ['secondAnimator', 'secondAnimatorLineId', 'secondAnimatorLineName'];
+
+// The form asks for a second host only when the catalogue programme needs two. A saved one is not cleared unseen.
+function bookingSecondHostUnseen(saved = {}, program = null) {
+    return Boolean(saved?.secondAnimator || saved?.second_animator)
+        && String(saved?.programId || saved?.program_id || '') === String(program?.id || '')
+        && !selectedActivityRequiresSecondAnimator(program);
+}
+
 function bookingCommentPresentationForType(type) {
     if (type === 'kitchen') {
         return {
@@ -793,6 +818,13 @@ function bookingCommentValueForType(comments = {}, type = 'internal') {
         return normalizeBookingCommentText(comments[type]) || '';
     }
     return '';
+}
+
+// Old bookings keep their comment in `notes`. The field changes these notes only when it shows them.
+function bookingEditsLegacyNotes(booking, type) {
+    const comment = bookingCommentValueForType(bookingWorkspaceCommentsFromBooking(booking || {}), type);
+    return isParkTimelineBookingMode() && Boolean(booking?.notes)
+        && (!comment || comment === normalizeBookingCommentText(booking.notes));
 }
 
 function bookingWorkspaceCommentForDisplay(booking = {}, options = {}) {
@@ -1349,8 +1381,81 @@ function roomBookingTargetOverlapRank(booking = {}, targetTime = '') {
     return targetStart >= start && targetStart < end ? 0 : 1;
 }
 
+function roomBookingPartyCustomerId(booking = {}) {
+    return String(roomBookingCustomerId(booking) ?? booking.banquetGroupCustomerId ?? '').trim();
+}
+
+// One client in one room on one day is one party: the server joins such bookings into one banquet by itself. Several banquets
+// of one client are several parties. A booking that has neither a client nor a banquet stands alone.
+function splitRoomBookingsByParty(bookings = []) {
+    const parties = new Map();
+    bookings.forEach(booking => {
+        const customerId = roomBookingPartyCustomerId(booking);
+        const banquets = new Set(bookings
+            .filter(other => customerId && other.banquetGroupId && roomBookingPartyCustomerId(other) === customerId)
+            .map(other => String(other.banquetGroupId)));
+        const banquetId = booking.banquetGroupId || (banquets.size === 1 ? [...banquets][0] : '');
+        const key = banquetId ? `banquet:${banquetId}`
+            : (customerId && !banquets.size ? `customer:${customerId}` : `booking:${booking.id}`);
+        parties.set(key, [...(parties.get(key) || []), booking]);
+    });
+    return [...parties.values()];
+}
+
+function roomPartyBookings(bookings = []) {
+    return bookings
+        .map(normalizeRoomDayBookingEntry)
+        .filter(booking => booking.id && !roomBookingIsCancelled(booking) && !roomBookingIsLinkedChild(booking));
+}
+
+function selectedRoomParties() {
+    return splitRoomBookingsByParty(roomPartyBookings(selectedRoomDayBookings()));
+}
+
+function customerIdChosenByHand() {
+    const customerId = bookingBanquetGroupSelectedCustomerId();
+    return customerId === String(BookingDrawerState.autoFilledCustomerFromRoom?.customerId || '') ? '' : customerId;
+}
+
+// Which of the parties a new booking may join: the one the person pointed at, else those of the client chosen by hand, else any.
+function roomPartiesForNewBooking(parties = []) {
+    if (parties.length < 2) return parties;
+    const pointedAt = String(BookingDrawerState.chosenRoomPartyBookingId || BookingDrawerState.roomBookingAnimationBridge?.sourceBookingId || '');
+    const party = pointedAt && parties.find(bookings => bookings.some(booking => String(booking.id) === pointedAt));
+    if (party) return [party];
+    const customerId = customerIdChosenByHand();
+    return customerId ? parties.filter(bookings => bookings.some(booking => roomBookingPartyCustomerId(booking) === customerId)) : parties;
+}
+
+// The parties of the chosen room between which only the person can choose. The form asks and saves nothing before the answer.
+function roomPartiesInQuestion() {
+    const room = String(document.getElementById('roomSelect')?.value || '').trim();
+    if (!isParkTimelineBookingMode() || isStandaloneRoomBooking()
+        || !isOperationalBookingRoomValue(room) || room === BOOKING_TAKEAWAY_ROOM_VALUE
+        || AppState.editingBookingId || AppState.leadConversionContext?.leadRequestId || BookingDrawerState.clientMode === 'new'
+        || BookingDrawerState.legacyReplacementMode || BookingDrawerState.standaloneBookingOverride
+        || BookingDrawerState.explicitBanquetContext?.groupId
+        || (BookingDrawerState.manualBanquetGroupSelection && BookingDrawerState.selectedBanquetGroupId)) return [];
+    const parties = roomPartiesForNewBooking(selectedRoomParties());
+    return parties.length > 1 && parties.some(bookings => bookings.some(roomBookingPartyCustomerId)) ? parties : [];
+}
+
+// While the form asks, nothing of an earlier choice stays attached to the booking.
+function askWhichRoomParty() {
+    if (!roomPartiesInQuestion().length) return false;
+    BookingDrawerState.activeBanquetIntent = null;
+    clearAutoFilledBanquetFromRoomSelection();
+    return true;
+}
+
 function pickBestRoomBanquetSourceBooking(candidates = [], targetTime = '') {
-    return candidates.sort((a, b) =>
+    const parties = roomPartiesForNewBooking(splitRoomBookingsByParty(candidates));
+    if (parties.length > 1) return null; // Only the person can choose between them.
+    // A client who has no party in the room meets the bookings of other clients there and joins none of them.
+    // A booking that has neither a client nor a banquet cannot be joined: the server compares the clients.
+    const bookings = (parties[0] || candidates)
+        .filter(booking => roomBookingPartyCustomerId(booking) || (parties.length && roomBookingHasBanquetContext(booking)));
+    return bookings.sort((a, b) =>
         roomBookingTargetOverlapRank(a, targetTime) - roomBookingTargetOverlapRank(b, targetTime)
         || scoreRoomCustomerSourceBooking(a, targetTime) - scoreRoomCustomerSourceBooking(b, targetTime)
         || Number(roomBookingHasBanquetContext(b)) - Number(roomBookingHasBanquetContext(a))
@@ -1379,19 +1484,20 @@ function pickRoomBanquetSourceBooking(roomName, targetTime = document.getElement
     if (!isParkTimelineBookingMode()) return null;
     const room = String(roomName || document.getElementById('roomSelect')?.value || '').trim();
     if (!room) return null;
-    const candidates = selectedRoomDayBookings(room)
-        .map(normalizeRoomDayBookingEntry)
-        .filter(booking => booking.id && !roomBookingIsCancelled(booking) && !roomBookingIsLinkedChild(booking));
-    if (!candidates.length) return null;
-    return pickBestRoomBanquetSourceBooking(candidates, targetTime);
+    return pickBestRoomBanquetSourceBooking(roomPartyBookings(selectedRoomDayBookings(room)), targetTime);
 }
 
 async function fetchFreshRoomBanquetSourceBooking(roomName, targetTime = document.getElementById('bookingTime')?.value || '') {
-    if (!isParkTimelineBookingMode() || typeof getBookingsForDate !== 'function') return null;
+    if (!isParkTimelineBookingMode() || typeof getBookingsForDate !== 'function' || roomPartiesInQuestion().length) return null;
     const bookings = await getBookingsForDate(AppState.selectedDate, { force: true }).catch(error => {
         console.warn('[Booking] Не вдалося оновити бронювання для прив’язки банкету', error);
         return [];
     });
+    // A party that a colleague has just added is not in the list of rooms yet, and the question has to show it.
+    if (!selectedRoomDayBookings(roomName).length) {
+        const ofRoom = (Array.isArray(bookings) ? bookings : []).filter(booking => sameBookingRoom(booking?.room, roomName));
+        BookingRoomAvailabilityState.roomDayBookings.set(roomName, ofRoom.map(normalizeRoomDayBookingEntry));
+    }
     return pickRoomBanquetSourceBookingFromBookings(bookings, roomName, targetTime);
 }
 
@@ -1571,6 +1677,7 @@ function renderBookingRoomOptionsForDay(roomDayBookingsInput = new Map(), option
             hint.textContent = BookingRoomAvailabilityState.defaultHint || 'Без кімнати бронювання не зберігається.';
         }
     }
+    renderRoomPartyQuestion();
 }
 
 function roomDayBookingsFromAvailabilityResponse(data = {}) {
@@ -1771,6 +1878,9 @@ function bookingContextCustomerName() {
 }
 
 function bookingContextGuestsText() {
+    // The new programme of a graduation is for its children; the other fields know only all the guests.
+    const graduationChildren = replacesGraduationProgram() && getBookingChildrenCountInputValue();
+    if (graduationChildren) return String(graduationChildren);
     const resolved = resolveBookingChildrenCountSource();
     if (resolved.value !== null) {
         return resolved.source === 'lead'
@@ -1837,6 +1947,11 @@ function roomReservationDraft() {
     };
 }
 
+/** A saved rental whose price the server left out for this person, until somebody types one. */
+function bookingRentalHiddenSum() {
+    return BookingDrawerState.rentalPriceHidden && roomReservationDraft()?.price === null ? hiddenSumLabel(undefined) : '';
+}
+
 function renderBookingRoomMode() {
     const mode = bookingRoomMode();
     const options = document.getElementById('bookingRoomOptions');
@@ -1855,7 +1970,8 @@ function renderBookingRoomMode() {
         reserve: document.getElementById('bookingRoomMode').disabled
             ? 'На цю дату немає доступних ведучих у графіку. Можна зарезервувати кімнату. За 7 днів нагадаємо призначити ведучого. Резерв буде в «Кімнатах».'
             : 'Кімната буде зайнята. За 7 днів нагадаємо автору призначити ведучого. Для підтвердження виберіть «Свято», програму й ведучого.',
-        rental: 'Укажіть ціну за весь час оренди. Для безоплатної оренди потрібні підтвердження й причина.',
+        rental: BookingDrawerState.rentalPriceHidden ? 'Ціна оренди збережена й не зміниться.'
+            : 'Укажіть ціну за весь час оренди. Для безоплатної оренди потрібні підтвердження й причина.',
         event: 'Оберіть програму й ведучого. Якщо графіка ще немає, зарезервуйте кімнату попередньо.',
         kitchen: 'Оформіть меню та квитки для гостей.'
     })[mode] || '';
@@ -1867,6 +1983,14 @@ function renderBookingRoomMode() {
         schedule.textContent = 'Відкрити графік';
         hint.append(' ', schedule);
     }
+}
+
+// The server did not send a saved sum to this person. Its field waits empty and closed, and a save keeps the sum.
+function closeHiddenSumField(input, hidden) {
+    if (!input) return;
+    input.disabled = hidden;
+    input.placeholder = hidden ? 'приховано' : '';
+    if (hidden) input.value = '';
 }
 
 function initializeBookingRoomMode(options) {
@@ -1884,6 +2008,8 @@ function initializeBookingRoomMode(options) {
     BookingDrawerState.roomMode = enabled ? mode.value : '';
     document.getElementById('bookingRoomDuration').value = saved?.duration || 60;
     document.getElementById('bookingRentalPrice').value = saved?.price ?? '';
+    BookingDrawerState.rentalPriceHidden = saved?.kind === 'rental' && saved.price === undefined && options.sumsHidden === true;
+    closeHiddenSumField(document.getElementById('bookingRentalPrice'), BookingDrawerState.rentalPriceHidden);
     document.getElementById('bookingRentalReason').value = saved?.zeroReason || '';
     document.getElementById('bookingRentalFree').checked = saved?.zeroConfirmed === true;
     document.getElementById('bookingPrimaryAnimatorSelect').value = '';
@@ -2686,7 +2812,13 @@ function getSmartBookingValidationState() {
     if (!hasRoom && !roomOptional) {
         addBookingValidationIssue(state, 'room', presentation.mode === 'education' ? 'Оберіть кабінет.' : 'Оберіть кімнату.', ['roomSelect']);
     }
-    if (!hasClient) {
+    const asksRoomParty = roomPartiesInQuestion().length > 0;
+    if (asksRoomParty) {
+        addBookingValidationIssue(state, 'room_party', hasClient
+            ? 'Оберіть, до якого свята в кімнаті додати бронювання, або натисніть «Створити окремо».'
+            : 'Оберіть, до якого свята в кімнаті додати бронювання, або клієнта нового свята.',
+        hasClient ? ['bookingRoomPartyQuestion'] : ['bookingRoomPartyQuestion', 'customerSearch']);
+    } else if (!hasClient) {
         const hasSearchOnly = Boolean(customerDraft.search && !customerDraft.name);
         addBookingValidationIssue(state, 'client', hasSearchOnly
             ? 'Вкажіть імʼя нового клієнта або оберіть існуючого клієнта з пошуку.'
@@ -2704,7 +2836,7 @@ function getSmartBookingValidationState() {
             addBookingValidationIssue(state, 'room_duration', 'Тривалість має бути кратною 15 хвилинам.', ['bookingRoomDuration']);
         }
         if (reservation.kind === 'rental') {
-            if (!Number.isSafeInteger(reservation.price) || reservation.price < 0 || reservation.price > 9999999) {
+            if (!BookingDrawerState.rentalPriceHidden && (!Number.isSafeInteger(reservation.price) || reservation.price < 0 || reservation.price > 9999999)) {
                 addBookingValidationIssue(state, 'rental_price', 'Вкажіть ціну оренди в гривнях.', ['bookingRentalPrice']);
             }
             if (reservation.price === 0 && (!reservation.zeroConfirmed || !reservation.zeroReason)) {
@@ -2778,6 +2910,11 @@ function getSmartBookingValidationState() {
         selectedActivitySecondAnimatorValidationBlockers(formData).forEach(issue => {
             addBookingValidationIssue(state, issue.key, issue.message, issue.fields);
         });
+    }
+    const depositInput = formData?.kitchenEnabled ? document.getElementById('bookingDepositExpectedAmount') : null;
+    if (depositInput && !depositInput.disabled && formData.deposit?.operation !== 'clear') {
+        const { error } = readBookingDepositAmount(depositInput.value);
+        if (error) addBookingValidationIssue(state, 'deposit_amount', error, ['bookingDepositExpectedAmount']);
     }
     const ticketIssue = window.BookingTickets?.validationIssue?.();
     if (ticketIssue) {
@@ -3799,6 +3936,45 @@ function formatBookingMenuPositionQuantity(item = {}) {
     );
 }
 
+// The smallest part of a dish comes from its product card; docs/specs/menu-portions.md. The server checks the same.
+const BOOKING_MENU_PORTION_RULES = {
+    1: 'лише цілі порції',
+    0.5: 'цілі порції або половинки',
+    0.25: 'крок 0,25 порції',
+    0.1: 'крок 0,1'
+};
+
+// A product without the field comes from an older cache: any part passes here and the server decides.
+function bookingMenuPortionStep(product = {}) {
+    return BOOKING_MENU_PORTION_RULES[product.portionStep] ? Number(product.portionStep) : 0.1;
+}
+
+function bookingMenuQuantityFits(quantity, step) {
+    return Math.round(quantity * 100) % Math.round(step * 100) === 0;
+}
+
+// «+» and «−» move by a whole portion; below one «−» goes down by a half or a quarter. A weight is typed.
+function bookingMenuSteppedQuantity(quantity, delta, step) {
+    if (!bookingMenuQuantityFits(quantity, step)) {
+        const parts = quantity / step;
+        return Math.round((delta > 0 ? Math.ceil(parts) : Math.floor(parts)) * step * 100) / 100;
+    }
+    const move = delta < 0 && quantity <= 1 && step > 0.1 ? step : 1;
+    return Math.max(0, Math.round((quantity + Math.sign(delta) * move) * 100) / 100);
+}
+
+// A booking keeps whole hryvnias, so a menu that adds up to kopecks cannot be saved: say it next to the dish at once.
+function bookingMenuKopecksHint(item, positions = getBookingMenuPositions()) {
+    if (!item || Number.isInteger(toBookingMoney(item.subtotal)) || Number.isInteger(bookingMenuPositionsSubtotal(positions))) return '';
+    return `${formatBookingMenuQuantityNumber(item.quantity)} × ${formatPrice(item.unitPrice)} = ${formatPrice(item.subtotal)}. Сума з копійками не збережеться: змініть кількість або ціну.`;
+}
+
+function bookingMenuCatalogWarningsHtml(product, item, positions) {
+    const hint = product && BookingPackageState.portionHint?.productId === String(product.id) ? BookingPackageState.portionHint.text : '';
+    return [hint, bookingMenuKopecksHint(item, positions)].filter(Boolean)
+        .map(text => `<div class="booking-menu-catalog-price-warning" role="status">${escapeHtml(text)}</div>`).join('');
+}
+
 function isBookingMenuCatalogProduct(product = {}) {
     const type = bookingKitchenType(product);
     const isKitchenMenu = product.domain === 'kitchen' && (type === 'menu' || type === 'cake');
@@ -3830,7 +4006,9 @@ function normalizeBookingMenuPosition(raw, index = 0) {
     const title = String(raw.title || raw.label || raw.name || '').trim();
     if (!title) return null;
     const quantity = Math.max(Number(raw.quantity || raw.qty || 1), 0.1);
-    const unitPrice = toBookingMoney(raw.unitPrice ?? raw.unit_price ?? raw.price);
+    const rawPrice = raw.unitPrice ?? raw.unit_price ?? raw.price;
+    const unitPrice = toBookingMoney(rawPrice);
+    const priceHidden = raw.priceHidden === true || Boolean(typeof hiddenSumLabel === 'function' && hiddenSumLabel(rawPrice));
     const servingTime = normalizeBookingServingTime(raw.servingTime || raw.serving_time);
     const servingGroupId = String(raw.servingGroupId || raw.serving_group_id || raw.servingBatchId || raw.serving_batch_id || '').trim() || null;
     return {
@@ -3841,6 +4019,7 @@ function normalizeBookingMenuPosition(raw, index = 0) {
         quantity: Math.round(quantity * 100) / 100,
         unitPrice,
         subtotal: toBookingMoney(raw.subtotal ?? quantity * unitPrice),
+        ...(priceHidden ? { priceHidden } : {}),
         note: String(raw.note || raw.notes || '').trim() || null,
         menuSection: raw.menuSection || raw.menu_section || null,
         servingUnit: raw.servingUnit || raw.serving_unit || raw.priceUnit || null,
@@ -4004,6 +4183,11 @@ function getBookingMenuPositions() {
 
 function bookingMenuPositionsSubtotal(positions = getBookingMenuPositions()) {
     return toBookingMoney(positions.reduce((sum, item) => sum + toBookingMoney(item.subtotal), 0));
+}
+
+/** «приховано» while a dish of the menu has no price for this person: a sum of the others would mislead. */
+function bookingMenuHiddenSum(positions = getBookingMenuPositions()) {
+    return positions.some(item => item.priceHidden) ? hiddenSumLabel(undefined) : '';
 }
 
 function bookingEntryNormalizeDate(value) {
@@ -4203,12 +4387,15 @@ function getBookingEntryChargeEstimate(positions = getBookingMenuPositions()) {
     const rule = bookingEntryPriceRuleForDate(AppState.selectedDate);
     const quantity = bookingEntryQuantityFromForm();
     if (!rule || !quantity) return { entryCharge: null, entrySubtotal: 0, warnings: [] };
-    const subtotal = toBookingMoney(quantity * rule.unitPrice);
+    const saved = AppState.editingBookingId && BookingDrawerState.agreedPrices?.editing === AppState.editingBookingId
+        ? BookingDrawerState.agreedPrices.kitchen : null;
+    const unitPrice = (saved && BookingFormParts.agreedEntryPrice(saved, rule.dateType)) ?? rule.unitPrice;
+    const subtotal = toBookingMoney(quantity * unitPrice);
     return {
         entryCharge: {
             title: 'Вхід',
             quantity,
-            unitPrice: rule.unitPrice,
+            unitPrice,
             subtotal,
             ruleCode: rule.code,
             dateType: rule.dateType,
@@ -5115,6 +5302,7 @@ function bookingMenuCatalogPositionFromProduct(product = {}, quantity = 1, overr
         quantity: safeQuantity,
         unitPrice,
         subtotal: safeQuantity * unitPrice,
+        priceHidden: overrides.priceHidden === true,
         note: overrides.note || '',
         menuSection: product.menuSection || null,
         servingUnit: product.servingUnit || product.priceUnit || null,
@@ -5135,6 +5323,7 @@ function commitBookingMenuCatalogPositions(nextPositions, options = {}) {
         .filter(Boolean);
     BookingPackageState.editIndex = null;
     BookingPackageState.catalogEditing = null;
+    BookingPackageState.portionHint = null;
     renderBookingMenuPositions({ renderCatalog: options.renderCatalog !== false });
     syncLegacyBanquetMenuFromPositions(true);
     renderBookingPackageSummary();
@@ -5150,7 +5339,7 @@ function upsertBookingMenuCatalogProduct(productId, delta) {
     const currentQty = positions
         .filter(item => String(item.productId || '') === String(product.id))
         .reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-    const nextQty = Math.max(0, Math.round((currentQty + delta) * 100) / 100);
+    const nextQty = bookingMenuSteppedQuantity(currentQty, delta, bookingMenuPortionStep(product));
     const nextPositions = positions.filter((item, index) =>
         index === firstIndex || String(item.productId || '') !== String(product.id)
     );
@@ -5164,6 +5353,7 @@ function upsertBookingMenuCatalogProduct(productId, delta) {
         const position = bookingMenuCatalogPositionFromProduct(product, nextQty, {
             id: current.id,
             unitPrice: current.unitPrice,
+            priceHidden: current.priceHidden,
             note: current.note || '',
             servingTime: current.servingTime || null,
             servingNote: current.servingNote || null,
@@ -5190,7 +5380,7 @@ function updateBookingMenuCatalogProduct(productId, updates = {}) {
         ? positions[firstIndex]
         : bookingMenuCatalogPositionFromProduct(product, 1);
     const quantity = updates.quantity !== undefined
-        ? Math.max(Math.round(Number(updates.quantity || 0) * 10) / 10, 0.1)
+        ? Math.max(Math.round(Number(updates.quantity || 0) * 100) / 100, 0.1)
         : Number(current.quantity || 1);
     const unitPrice = updates.unitPrice !== undefined
         ? toBookingMoney(updates.unitPrice)
@@ -5201,6 +5391,7 @@ function updateBookingMenuCatalogProduct(productId, updates = {}) {
     const nextPosition = bookingMenuCatalogPositionFromProduct(product, quantity, {
         id: current.id,
         unitPrice,
+        priceHidden: current.priceHidden && updates.unitPrice === undefined,
         note,
         servingTime: current.servingTime || null,
         servingNote: current.servingNote || null,
@@ -5218,6 +5409,7 @@ function setBookingMenuCatalogEditing(productId, field, options = {}) {
     BookingPackageState.catalogEditing = productId && field
         ? { productId: String(productId), field }
         : null;
+    BookingPackageState.portionHint = null;
     renderBookingMenuCatalogList();
     renderBookingMenuCatalogCart();
     if (productId && field) {
@@ -5259,7 +5451,18 @@ function commitBookingMenuCatalogInlineInput(input) {
     const priceProductId = input.dataset.menuCatalogPriceInput;
     const noteProductId = input.dataset.menuCatalogNoteInput;
     if (quantityProductId) {
-        const quantity = Math.max(Math.round(bookingMenuCatalogNumberValue(input.value, 1) * 10) / 10, 0.1);
+        const product = getBookingMenuProducts().find(item => String(item.id) === String(quantityProductId));
+        const step = bookingMenuPortionStep(product);
+        const quantity = Math.round(bookingMenuCatalogNumberValue(input.value, 0) * 100) / 100;
+        const saved = bookingMenuCatalogPosition(quantityProductId)?.quantity;
+        if (product && quantity !== saved && (!(quantity > 0) || !bookingMenuQuantityFits(quantity, step))) {
+            const typed = quantity > 0 ? `Кількість ${bookingMenuCatalogQuantityLabel(quantity)} не підходить` : 'Вкажіть кількість більше нуля';
+            const text = `${typed}: для цієї страви дозволено ${BOOKING_MENU_PORTION_RULES[step]}. Це налаштовують у картці продукту.`;
+            BookingPackageState.portionHint = { productId: String(quantityProductId), title: bookingMenuProductTitle(product), text };
+            BookingPackageState.catalogEditing = null;
+            refreshBookingMenuCatalogAfterPositionChange({ preserveScroll: true });
+            return;
+        }
         updateBookingMenuCatalogProduct(quantityProductId, { quantity });
         return;
     }
@@ -5375,7 +5578,8 @@ function bookingMenuCatalogSummaryText() {
     const count = positions.length;
     const subtotal = bookingMenuPositionsSubtotal(positions);
     const countText = `${count} ${count === 1 ? 'позиція' : count > 1 && count < 5 ? 'позиції' : 'позицій'}`;
-    return { countText, subtotalText: formatPrice(subtotal), combined: `${countText} · ${formatPrice(subtotal)}` };
+    const subtotalText = bookingMenuHiddenSum(positions) || formatPrice(subtotal);
+    return { countText, subtotalText, combined: `${countText} · ${subtotalText}` };
 }
 
 function updateBookingMenuCatalogSummary() {
@@ -5427,6 +5631,10 @@ function setBookingMenuCatalogOpen(open, options = {}) {
     if (!nextOpen && !options.skipCommit) {
         commitActiveBookingMenuCatalogInput();
     }
+    // The hint stands next to the dish, so a catalogue that closes takes it away: repeat it over the form.
+    const refused = BookingPackageState.portionHint;
+    BookingPackageState.portionHint = null;
+    if (!nextOpen && refused) showNotification(`${refused.title}. ${refused.text}`, 'warning');
     panel.classList.toggle('hidden', !nextOpen);
     panel.hidden = !nextOpen;
     panel.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
@@ -5556,11 +5764,11 @@ function renderBookingMenuCatalogList(products = getBookingMenuProducts()) {
             rows.push(`<div class="booking-menu-catalog-group-heading">${escapeHtml(groupLabel)}</div>`);
         }
         const quantityControl = isBookingMenuCatalogEditing(product.id, 'quantity')
-            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-qty-input" type="number" min="0.1" step="0.1" value="${escapeHtml(String(qty || 1))}" data-menu-catalog-quantity-input="${escapeHtml(product.id)}" aria-label="Кількість ${escapeHtml(title)}">`
+            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-qty-input" type="text" inputmode="decimal" value="${escapeHtml(bookingMenuCatalogQuantityLabel(qty || 1))}" data-menu-catalog-quantity-input="${escapeHtml(product.id)}" aria-label="Кількість ${escapeHtml(title)}">`
             : `<button type="button" class="booking-menu-catalog-qty" data-menu-catalog-edit-quantity="${escapeHtml(product.id)}" aria-label="Змінити кількість ${escapeHtml(title)}">${escapeHtml(bookingMenuCatalogQuantityLabel(qty))}</button>`;
         const priceControl = isBookingMenuCatalogEditing(product.id, 'price')
-            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-price-input" type="number" min="0" step="1" value="${escapeHtml(String(unitPrice))}" data-menu-catalog-price-input="${escapeHtml(product.id)}" aria-label="Ціна ${escapeHtml(title)}">`
-            : `<button type="button" class="booking-menu-catalog-price" data-menu-catalog-edit-price="${escapeHtml(product.id)}" aria-label="Змінити ціну ${escapeHtml(title)}">${escapeHtml(formatPrice(unitPrice))}</button>`;
+            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-price-input" type="number" min="0" step="1" value="${selectedPosition?.priceHidden ? '' : escapeHtml(String(unitPrice))}" data-menu-catalog-price-input="${escapeHtml(product.id)}" aria-label="Ціна ${escapeHtml(title)}">`
+            : `<button type="button" class="booking-menu-catalog-price" data-menu-catalog-edit-price="${escapeHtml(product.id)}" aria-label="Змінити ціну ${escapeHtml(title)}">${escapeHtml(selectedPosition ? formatBookingMenuPositionMoney(selectedPosition, 'unitPrice') : formatPrice(unitPrice))}</button>`;
         const noteEditor = selected && isBookingMenuCatalogEditing(product.id, 'note')
             ? `<div class="booking-menu-catalog-note-editor"><input type="text" maxlength="500" value="${escapeHtml(note)}" data-menu-catalog-note-input="${escapeHtml(product.id)}" placeholder="Напр: без горіхів, подати о 16:30"></div>`
             : '';
@@ -5585,6 +5793,7 @@ function renderBookingMenuCatalogList(products = getBookingMenuProducts()) {
                             ${note ? `<span class="booking-menu-catalog-note-preview">${escapeHtml(note)}</span>` : ''}
                         </div>
                         ${customCakeDecorationWarning ? `<div class="booking-menu-catalog-price-warning">${escapeHtml(customCakeDecorationWarning)}</div>` : ''}
+                        ${bookingMenuCatalogWarningsHtml(product, selectedPosition, positions)}
                     </div>
                     ${bookingMenuCatalogInsightActionsHtml(product, title)}
                 </div>
@@ -5626,15 +5835,15 @@ function renderBookingMenuCatalogCart() {
         const cartQuantityLabel = formatBookingMenuPositionQuantity(item);
         const customCakeDecorationWarning = bookingMenuCustomCakeDecorationZeroPriceWarning([item]);
         const quantityControl = productId && isBookingMenuCatalogEditing(productId, 'quantity')
-            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-qty-input" type="number" min="0.1" step="0.1" value="${escapeHtml(String(quantity))}" data-menu-catalog-quantity-input="${escapeHtml(productId)}" aria-label="Кількість ${escapeHtml(title)}">`
+            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-qty-input" type="text" inputmode="decimal" value="${escapeHtml(bookingMenuCatalogQuantityLabel(quantity))}" data-menu-catalog-quantity-input="${escapeHtml(productId)}" aria-label="Кількість ${escapeHtml(title)}">`
             : productId
                 ? `<button type="button" class="booking-menu-catalog-qty" data-menu-catalog-edit-quantity="${escapeHtml(productId)}" aria-label="Змінити кількість ${escapeHtml(title)}">${escapeHtml(bookingMenuCatalogQuantityLabel(quantity))}</button>`
                 : `<span class="booking-menu-catalog-cart-static">${escapeHtml(bookingMenuCatalogQuantityLabel(quantity))}</span>`;
         const priceControl = productId && isBookingMenuCatalogEditing(productId, 'price')
-            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-price-input" type="number" min="0" step="1" value="${escapeHtml(String(unitPrice))}" data-menu-catalog-price-input="${escapeHtml(productId)}" aria-label="Ціна ${escapeHtml(title)}">`
+            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-price-input" type="number" min="0" step="1" value="${item.priceHidden ? '' : escapeHtml(String(unitPrice))}" data-menu-catalog-price-input="${escapeHtml(productId)}" aria-label="Ціна ${escapeHtml(title)}">`
             : productId
-                ? `<button type="button" class="booking-menu-catalog-price" data-menu-catalog-edit-price="${escapeHtml(productId)}" aria-label="Змінити ціну ${escapeHtml(title)}">${escapeHtml(formatPrice(unitPrice))}</button>`
-                : `<span>${escapeHtml(formatPrice(unitPrice))}</span>`;
+                ? `<button type="button" class="booking-menu-catalog-price" data-menu-catalog-edit-price="${escapeHtml(productId)}" aria-label="Змінити ціну ${escapeHtml(title)}">${escapeHtml(formatBookingMenuPositionMoney(item, 'unitPrice'))}</button>`
+                : `<span>${escapeHtml(formatBookingMenuPositionMoney(item, 'unitPrice'))}</span>`;
         const noteEditor = productId && isBookingMenuCatalogEditing(productId, 'note')
             ? `<div class="booking-menu-catalog-note-editor"><input type="text" maxlength="500" value="${escapeHtml(note)}" data-menu-catalog-note-input="${escapeHtml(productId)}" placeholder="Напр: без горіхів, подати о 16:30"></div>`
             : '';
@@ -5657,8 +5866,9 @@ function renderBookingMenuCatalogCart() {
                 </div>
                 ${note ? `<div class="booking-menu-catalog-note-preview">${escapeHtml(note)}</div>` : ''}
                 ${noteEditor}
-                <div class="booking-menu-catalog-cart-subtotal">${escapeHtml(formatPrice(item.subtotal || 0))}</div>
+                <div class="booking-menu-catalog-cart-subtotal">${escapeHtml(formatBookingMenuPositionMoney(item))}</div>
                 ${customCakeDecorationWarning ? `<div class="booking-menu-catalog-price-warning">${escapeHtml(customCakeDecorationWarning)}</div>` : ''}
+                ${bookingMenuCatalogWarningsHtml(product, item, positions)}
             </div>
         `;
     }).join('');
@@ -5788,7 +5998,7 @@ function renderBookingMenuPositions(options = {}) {
                 <div class="booking-menu-position-row" data-menu-index="${index}">
                     <div>
                         <div class="booking-menu-position-title"><span class="booking-menu-position-kind">${escapeHtml(bookingKitchenTypeLabel(item.kitchenType))}</span>${escapeHtml(item.title)}</div>
-                        <div class="booking-menu-position-meta">${escapeHtml(formatBookingMenuPositionQuantity(item))} × ${escapeHtml(formatPrice(item.unitPrice))} = ${escapeHtml(formatPrice(item.subtotal))}${item.note ? ` · ${escapeHtml(item.note)}` : ''}</div>
+                        <div class="booking-menu-position-meta">${escapeHtml(formatBookingMenuPositionQuantity(item))} × ${escapeHtml(formatBookingMenuPositionMoney(item, 'unitPrice'))} = ${escapeHtml(formatBookingMenuPositionMoney(item))}${item.note ? ` · ${escapeHtml(item.note)}` : ''}</div>
                     </div>
                     <label class="booking-menu-serving-picker">
                         <input type="checkbox" data-menu-serving-selected="${index}" aria-label="Вибрати позицію для групового часу">
@@ -5823,7 +6033,7 @@ function renderBookingMenuPositions(options = {}) {
                 const addBtn = document.getElementById('bookingMenuAddBtn');
                 if (select) select.value = item.productId || '';
                 if (quantity) quantity.value = String(item.quantity || 1);
-                if (price) price.value = String(item.unitPrice || 0);
+                if (price) price.value = item.priceHidden ? '' : String(item.unitPrice || 0);
                 if (note) note.value = item.note || '';
                 if (addBtn) addBtn.textContent = 'Зберегти позицію';
                 select?.focus();
@@ -5952,6 +6162,7 @@ function addBookingMenuPositionFromForm() {
     const existingPosition = BookingPackageState.editIndex !== null
         ? BookingPackageState.menuPositions[BookingPackageState.editIndex]
         : null;
+    const typedPrice = document.getElementById('bookingMenuUnitPrice')?.value;
     const servingTime = existingPosition
         ? (existingPosition.servingTime || null)
         : getBookingDefaultServingTime();
@@ -5966,6 +6177,7 @@ function addBookingMenuPositionFromForm() {
         quantity,
         unitPrice,
         subtotal: quantity * unitPrice,
+        priceHidden: Boolean(existingPosition?.priceHidden && !typedPrice),
         note: document.getElementById('bookingMenuNote')?.value || '',
         menuSection: product?.menuSection || null,
         servingUnit: product?.servingUnit || product?.priceUnit || null,
@@ -6040,10 +6252,17 @@ function resetBookingPackageWorkspace() {
 }
 
 function normalizeBookingDepositAmount(value) {
-    if (value === undefined || value === null || String(value).trim() === '') return null;
-    const normalized = Number(String(value).replace(/\s+/g, '').replace(',', '.'));
-    if (!Number.isFinite(normalized) || normalized < 0) return null;
-    return Math.round(normalized);
+    return readBookingDepositAmount(value).amount;
+}
+
+/** Whole hryvnias only: a deposit has no kopecks in the database, so they are refused and never rounded. */
+function readBookingDepositAmount(value) {
+    const text = String(value ?? '').replace(/\s+/g, '').replace(',', '.');
+    if (!text) return { amount: null, error: '' };
+    if (!/^\d+(\.\d+)?$/.test(text)) return { amount: null, error: 'Сума завдатку має бути числом, наприклад 2000.' };
+    const amount = Number(text);
+    if (!Number.isInteger(amount)) return { amount: null, error: 'Завдаток лише цілими гривнями. Введіть суму без копійок.' };
+    return { amount, error: '' };
 }
 
 const BOOKING_DEPOSIT_FIELD_IDS = [
@@ -6666,7 +6885,10 @@ function bookingPreorderStatusFromFormData(formData = {}) {
     let menuStatus = rule ? 'sufficient' : 'rules_unavailable';
     let missingMenuAmount = null;
 
-    if (rule) {
+    // Without the prices of the dishes nobody can say what the menu lacks.
+    if (rule && bookingMenuHiddenSum(formData.menuPositions || [])) {
+        menuStatus = 'sum_hidden';
+    } else if (rule) {
         missingMenuAmount = bookingPreorderMoney(Math.max(0, rule.requiredMenuMinimum - currentMenuSubtotal));
         menuStatus = missingMenuAmount > 0 ? 'below_minimum' : 'sufficient';
         if (missingMenuAmount > 0) {
@@ -6702,7 +6924,17 @@ function bookingPreorderStatusFromFormData(formData = {}) {
             missingDepositAmount = bookingPreorderMoney(Math.max(0, depositRule.amount - currentDepositAmount));
             depositStatus = missingDepositAmount > 0 ? 'below_recommended' : 'sufficient';
         }
-        if (depositStatus === 'missing') {
+        // A saved deposit is not shown to this person, so the form cannot say that there is none.
+        if (depositStatus === 'missing' && BookingDrawerState.depositHydration?.status === 'restricted' && AppState.editingBookingId) {
+            depositStatus = 'sum_hidden';
+            missingDepositAmount = null;
+        }
+        if (depositStatus === 'sum_hidden') {
+            depositWarnings.push({
+                code: 'banquet_deposit_hidden',
+                message: 'Завдаток приховано. Чи його внесено, уточніть у менеджера.'
+            });
+        } else if (depositStatus === 'missing') {
             depositWarnings.push({
                 code: 'banquet_deposit_missing',
                 message: `Завдаток не вказано. Рекомендований завдаток — ${bookingPreorderFormatMoney(depositRule.amount)}. Збереження не блокується.`
@@ -6795,6 +7027,7 @@ function renderBookingMenuWorkflowCard(status = null) {
     const current = status?.currentMenuSubtotal ?? bookingMenuPositionsSubtotal();
     const missing = minimum === null ? null : bookingPreorderMoney(Math.max(0, minimum - current));
     const loading = BookingPackageState.menuRuleLoadStatus === 'loading';
+    const hidden = bookingMenuHiddenSum();
     card.hidden = false;
     card.classList.remove('hidden');
     const canFinalize = Boolean(AppState.editingBookingId);
@@ -6807,13 +7040,13 @@ function renderBookingMenuWorkflowCard(status = null) {
         </div>
         <div class="booking-menu-workflow-card__grid">
             <div><span>Minimum snapshot</span><strong>${escapeHtml(minimum === null ? (loading ? 'Завантаження...' : '—') : bookingPreorderFormatMoney(minimum))}</strong></div>
-            <div><span>Поточне орієнтовне меню</span><strong>${escapeHtml(bookingPreorderFormatMoney(current))}</strong></div>
-            <div><span>Різниця до мінімуму</span><strong>${escapeHtml(missing === null ? '—' : bookingPreorderFormatMoney(missing))}</strong></div>
+            <div><span>Поточне орієнтовне меню</span><strong>${escapeHtml(hidden || bookingPreorderFormatMoney(current))}</strong></div>
+            <div><span>Різниця до мінімуму</span><strong>${escapeHtml(hidden || (missing === null ? '—' : bookingPreorderFormatMoney(missing)))}</strong></div>
         </div>
         <p>Меню нижче мінімуму не блокує збереження в цьому режимі. Закриття фінальної суми буде окремим кроком.</p>
         <div class="booking-menu-workflow-finalize" ${canFinalize ? '' : 'hidden'}>
             <div class="booking-menu-workflow-finalize__preview">
-                <span>Фіналізація: ${escapeHtml(bookingPreorderFormatMoney(current))} фактичне меню · ${escapeHtml(bookingPreorderFormatMoney(projectedFinal))} до нарахування</span>
+                <span>Фіналізація: ${escapeHtml(hidden || bookingPreorderFormatMoney(current))} фактичне меню · ${escapeHtml(hidden || bookingPreorderFormatMoney(projectedFinal))} до нарахування</span>
             </div>
             ${canException ? `
                 <label class="booking-menu-workflow-exception">
@@ -6888,14 +7121,15 @@ async function handleBookingMenuWorkflowFinalizeClick() {
         return;
     }
     const charged = allowBelowMinimumException ? current : Math.max(current, minimum || 0);
+    const hidden = bookingMenuHiddenSum(formData.menuPositions || []);
     const confirmed = typeof confirmModal === 'function'
         ? await confirmModal([
             'Закрити меню по факту?',
-            `Фактичне меню: ${bookingPreorderFormatMoney(current)}`,
+            `Фактичне меню: ${hidden || bookingPreorderFormatMoney(current)}`,
             minimum ? `Мінімум: ${bookingPreorderFormatMoney(minimum)}` : null,
-            missing > 0 && !allowBelowMinimumException ? `Finance-only adjustment: ${bookingPreorderFormatMoney(missing)}` : null,
+            !hidden && missing > 0 && !allowBelowMinimumException ? `Finance-only adjustment: ${bookingPreorderFormatMoney(missing)}` : null,
             allowBelowMinimumException ? 'Creator exception: без adjustment, причина буде записана в audit.' : null,
-            `Фінальна сума меню до нарахування: ${bookingPreorderFormatMoney(charged)}`
+            `Фінальна сума меню до нарахування: ${hidden || bookingPreorderFormatMoney(charged)}`
         ].filter(Boolean).join('\n'), {
             type: 'warning',
             okText: 'Закрити меню по факту',
@@ -7003,7 +7237,7 @@ function updateBookingSubmitState() {
             ? (preflightUnavailable ? BOOKING_SUBMIT_PREFLIGHT_OVERRIDE_TEXT : readyText)
             : BOOKING_SUBMIT_INCOMPLETE_TEXT;
         // Replacing a pressed text node during blur drops WebKit native activation.
-        if (!isEducationTimelineBookingMode() || submitBtn.textContent !== nextText) {
+        if (submitBtn.textContent !== nextText) {
             submitBtn.textContent = nextText;
         }
     }
@@ -7102,7 +7336,8 @@ function bookingSummaryPinataDetails(program = {}) {
         rows.push('Клієнтська піньята');
         const design = bookingSummaryPinataDesignLabel(draft.pinataNumber);
         if (design) rows.push(design);
-        if (draft.clientPinataServicePrice) rows.push(`Послуга: ${formatPrice(draft.clientPinataServicePrice)}`);
+        if (bookingPinataPriceHidden(program)) rows.push(`Послуга: ${hiddenSumLabel(undefined)}`);
+        else if (draft.clientPinataServicePrice) rows.push(`Послуга: ${formatPrice(draft.clientPinataServicePrice)}`);
         if (draft.clientPinataServiceNote) rows.push(draft.clientPinataServiceNote);
         return rows;
     }
@@ -7138,7 +7373,7 @@ function bookingMenuCustomCakeDecorationPriceHint(productId) {
 
 function bookingMenuCustomCakeDecorationZeroPriceWarning(positions = []) {
     const hasZeroPriceCustomDecoration = (Array.isArray(positions) ? positions : [])
-        .some(item => bookingMenuIsCustomCakeDecoration(item) && toBookingMoney(item.unitPrice ?? item.unit_price ?? item.price ?? 0) === 0);
+        .some(item => bookingMenuIsCustomCakeDecoration(item) && !item.priceHidden && toBookingMoney(item.unitPrice ?? item.unit_price ?? item.price ?? 0) === 0);
     return hasZeroPriceCustomDecoration
         ? BOOKING_MENU_CUSTOM_CAKE_DECORATION_ZERO_PRICE_WARNING
         : '';
@@ -7192,7 +7427,7 @@ function renderBookingSummaryMenuRows(menuPositions = []) {
                         ${meta.length ? `<small>${escapeHtml(meta.join(' · '))}</small>` : ''}
                     </span>
                     <span class="booking-summary-row-side">
-                        <strong>${escapeHtml(formatPrice(item.subtotal || 0))}</strong>
+                        <strong>${escapeHtml(formatBookingMenuPositionMoney(item))}</strong>
                     </span>
                 </div>
             `;
@@ -7269,6 +7504,7 @@ function renderBookingPackageSummary() {
         room: roomLabel || roomValue,
         roomResourceId: roomSelect?.selectedOptions?.[0]?.dataset?.resourceId || '',
         positionsSubtotal: menuSubtotal,
+        menuPositions: totals.menuPositions,
         deposit,
         menuWorkflow: kitchenEnabled ? bookingMenuWorkflowDraftForFormData({ kitchenEnabled }) : null
     });
@@ -7301,6 +7537,12 @@ function renderBookingPackageSummary() {
         ? toBookingMoney(Math.max(0, finalTotal - Number(depositAmount || 0)))
         : null;
     const menuCount = Array.isArray(totals.menuPositions) ? totals.menuPositions.length : 0;
+    const hiddenMenu = kitchenEnabled ? bookingMenuHiddenSum(totals.menuPositions || []) : '';
+    const agreedSumHidden = typeof bookingAgreedSumHidden === 'function' && bookingAgreedSumHidden();
+    const hiddenProgramme = bookingRentalHiddenSum()
+        || (activityPrograms.some(bookingPinataPriceHidden) ? hiddenSumLabel(undefined) : '');
+    const hiddenTickets = (kitchenEnabled && window.BookingTickets?.getHiddenSubtotal?.()) || '';
+    const hiddenTotal = hiddenMenu || hiddenProgramme || hiddenTickets || (agreedSumHidden && finalTotal === 0 ? hiddenSumLabel(undefined) : '');
     const activityRows = hasEvent ? renderBookingSummaryActivityRows(activityPrograms) : '';
     const activityDuration = bookingSummaryActivitiesDuration(activityPrograms);
     const menuRows = kitchenEnabled ? renderBookingSummaryMenuRows(totals.menuPositions || []) : '';
@@ -7318,7 +7560,8 @@ function renderBookingPackageSummary() {
         ? bookingMenuCustomCakeDecorationZeroPriceWarning(totals.menuPositions || [])
         : '';
     renderBookingMenuWorkflowCard(banquetPreorderStatus);
-    const bookingSummaryTotalLabel = banquetPreorderStatus.actualAwaiting ? 'Попередня сума' : 'Разом';
+    const bookingSummaryTotalLabel = banquetPreorderStatus.actualAwaiting ? 'Попередня сума'
+        : agreedSumHidden && !hiddenTotal ? 'Разом за каталогом' : 'Разом';
     const banquetPreorderWarning = renderBookingPreorderSummaryWarning(banquetPreorderStatus);
     const validationWarningClass = validation.boundaryWarnings?.length
         ? 'booking-summary-note--danger'
@@ -7342,19 +7585,19 @@ function renderBookingPackageSummary() {
         ${activityRows}
         ${hostPlan.amount ? `<div class="booking-summary-row"><span>Додатковий ведучий · ${hostPlan.minutes} хв</span><strong>${escapeHtml(formatPrice(hostPlan.amount))}</strong></div>` : ''}
         ${activityPrograms.length > 1 && activityDuration > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Сума тривалостей активностей</span><strong>${escapeHtml(`${activityDuration} хв`)}</strong></div>` : ''}
-        ${!needsChildCount && programSubtotal > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${escapeHtml(reservation ? 'Ціна оренди' : (activityPrograms.length > 1 ? 'Активності' : 'Програма / активність'))}</span><strong>${escapeHtml(formatPrice(programSubtotal))}</strong></div>` : ''}
+        ${!needsChildCount && (programSubtotal > 0 || hiddenProgramme) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${escapeHtml(reservation ? 'Ціна оренди' : (activityPrograms.length > 1 ? 'Активності' : 'Програма / активність'))}</span><strong>${escapeHtml(hiddenProgramme || formatPrice(programSubtotal))}</strong></div>` : ''}
         ${menuRows}
-        ${kitchenEnabled && (menuSubtotal > 0 || menuCount > 0) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Меню</span><strong>${escapeHtml(formatPrice(menuSubtotal))}</strong></div>` : ''}
-        ${chargedMenu > menuSubtotal ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Донарахування до мінімуму меню</span><strong>${escapeHtml(formatPrice(chargedMenu - menuSubtotal))}</strong></div>` : ''}
-        ${kitchenEnabled && entrySubtotal > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Квитки</span><strong>${escapeHtml(formatBookingPackageEntryAmount(entryCharge))}</strong></div>` : ''}
+        ${kitchenEnabled && (menuSubtotal > 0 || menuCount > 0) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Меню</span><strong>${escapeHtml(hiddenMenu || formatPrice(menuSubtotal))}</strong></div>` : ''}
+        ${!hiddenMenu && chargedMenu > menuSubtotal ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Донарахування до мінімуму меню</span><strong>${escapeHtml(formatPrice(chargedMenu - menuSubtotal))}</strong></div>` : ''}
+        ${hiddenTickets || (kitchenEnabled && entrySubtotal > 0) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Квитки</span><strong>${escapeHtml(hiddenTickets || formatBookingPackageEntryAmount(entryCharge))}</strong></div>` : ''}
         ${kitchenEnabled && deposit?.expectedAmount > 0 && deposit.expectedAmount !== depositAmount ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Очікуваний завдаток</span><strong>${escapeHtml(formatPrice(deposit.expectedAmount))}</strong></div>` : ''}
         ${depositAmount > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Підтверджений завдаток</span><strong>${escapeHtml(formatPrice(depositAmount))}</strong></div>` : ''}
-        ${!needsChildCount && remainingAfterDeposit !== null ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${depositAmount > 0 ? 'Залишок після завдатку' : 'До оплати'}</span><strong>${escapeHtml(formatPrice(remainingAfterDeposit))}</strong></div>` : ''}
-        ${ticketComparison ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Попередня загальна сума</span><strong>${escapeHtml(formatPrice(previousFinalTotal))}</strong></div>` : ''}
+        ${!needsChildCount && !hiddenTotal && remainingAfterDeposit !== null ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${depositAmount > 0 ? 'Залишок після завдатку' : 'До оплати'}</span><strong>${escapeHtml(formatPrice(remainingAfterDeposit))}</strong></div>` : ''}
+        ${ticketComparison && !hiddenTotal ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Попередня загальна сума</span><strong>${escapeHtml(formatPrice(previousFinalTotal))}</strong></div>` : ''}
         ${ticketComparison ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Зміна загальної суми</span><strong>${escapeHtml(totalDeltaLabel)}</strong></div>` : ''}
         ${discount ? `<div class="booking-summary-row"><span>Знижка</span><strong>−${escapeHtml(formatPrice(discount))}</strong></div>` : ''}
         ${savedAdjustments?.discount ? '<div class="booking-summary-note">Враховано збережену знижку. Під час збереження перевіримо її для оновленої програми.</div>' : ''}
-        ${!needsChildCount && (!education || finalTotal !== 0) ? `<div class="booking-summary-row booking-summary-total"><span>${escapeHtml(bookingSummaryTotalLabel)}</span><strong>${escapeHtml(formatPrice(finalTotal))}</strong></div>` : ''}
+        ${!needsChildCount && (!education || finalTotal !== 0) ? `<div class="booking-summary-row booking-summary-total"><span>${escapeHtml(bookingSummaryTotalLabel)}</span><strong>${escapeHtml(hiddenTotal || formatPrice(finalTotal))}</strong></div>` : ''}
         ${shouldShowValidationChecklist ? renderBookingValidationIssues(validation) : ''}
         ${preflightWarning}
         ${customCakeDecorationWarning ? `<div class="booking-summary-note booking-summary-note--warning">${escapeHtml(customCakeDecorationWarning)}</div>` : ''}
@@ -7401,7 +7644,7 @@ function getBookingPackageFromBooking(booking) {
             schemaVersion: 1,
             programBasePrice: toBookingMoney((booking?.price || 0) - positionsSubtotal),
             positionsSubtotal,
-            finalTotal: toBookingMoney(booking?.price || positionsSubtotal),
+            finalTotal: bookingMenuHiddenSum(positions) ? undefined : toBookingMoney(booking?.price || positionsSubtotal),
             menuPositions: positions,
             serviceEvents: [],
             source: 'booking_workspace_compat'
@@ -7505,6 +7748,14 @@ function bookingPackageEntryChargeFromPackage(bookingPackage = {}) {
     return bookingPackageRendererCall('bookingPackageEntryChargeFromPackage', arguments);
 }
 
+function bookingPackageHiddenSum(amount) {
+    return bookingPackageRendererCall('bookingPackageHiddenSum', arguments);
+}
+
+function formatBookingMenuPositionMoney(item = {}, key = 'subtotal') {
+    return bookingPackageRendererCall('formatBookingMenuPositionMoney', arguments);
+}
+
 function formatBookingPackageEntryAmount(entryCharge = {}) {
     return bookingPackageRendererCall('formatBookingPackageEntryAmount', arguments);
 }
@@ -7551,6 +7802,8 @@ function bookingDetailModalTitle(booking = {}, fallback = 'Бронювання'
             || fallback;
     }
 
+    // A graduation is saved with its full name in both fields: say it once.
+    if (label && label === programName) return programName;
     return [label || programCode, programName].filter(Boolean).join(': ') || fallback;
 }
 
@@ -7748,9 +8001,21 @@ function initBookingPackageWorkspace() {
         }
         if (e.target.value) e.target.setAttribute('aria-invalid', 'false');
         if (isRoomFirstTimelineView()) document.getElementById('selectedLineDisplay').textContent = e.target.value || '—';
+        BookingDrawerState.chosenRoomPartyBookingId = '';
         refreshBookingSelectionPreflight();
         handleBookingRoomSelectionContextChange().catch(error => {
             console.warn('[Booking] Не вдалося підтягнути контекст кімнати', error);
+        });
+    });
+    document.getElementById('bookingRoomPartyQuestion')?.addEventListener('click', event => {
+        const answer = event.target.closest('[data-room-party]');
+        if (!answer) return;
+        BookingDrawerState.chosenRoomPartyBookingId = answer.dataset.roomParty;
+        if (window.BookingForm) BookingForm._dirty = true;
+        // The answered question goes away with its button, so the keyboard goes back to the room.
+        if (event.detail === 0) document.getElementById('roomSelect')?.focus();
+        handleBookingRoomSelectionContextChange().catch(error => {
+            console.warn('[Booking] Не вдалося додати бронювання до вибраного свята', error);
         });
     });
     document.getElementById('bookingMenuProductSelect')?.addEventListener('change', (e) => {
@@ -7986,6 +8251,7 @@ function initBookingPackageWorkspace() {
         }
         BookingDrawerState.selectedBanquetGroupId = selectedValue;
         BookingDrawerState.manualBanquetGroupSelection = Boolean(BookingDrawerState.selectedBanquetGroupId);
+        answerBookingTimeBanquetQuestion();
         renderBookingBanquetGroupSelector();
         syncBookingGuestArrivalField();
         renderBookingPackageSummary();
@@ -8022,6 +8288,7 @@ function initBookingPackageWorkspace() {
         BookingDrawerState.activeBanquetRoleIntent = null;
         BookingDrawerState.standaloneBookingOverride = true;
         if (typeof clearAutoFilledBanquetGuestsFromRoom === 'function') clearAutoFilledBanquetGuestsFromRoom();
+        answerBookingTimeBanquetQuestion();
         renderBookingBanquetGroupSelector();
         renderBookingPackageSummary();
         renderBookingCustomerSearchState('Бронювання буде створено окремо, без прив’язки до активного банкету.');
@@ -8519,6 +8786,7 @@ async function openBookingPanel(time, lineId, options = {}) {
         room: line?.name || ''
     });
     resetBookingDrawerStateForOpen(options.drawerMode || inferBookingDrawerModeForOpen());
+    syncAgreedGraduationNotice();
     initializeBookingRoomMode(options);
     BookingDrawerState.legacyReplacementMode = options.legacyReplacementMode === true;
     if (BookingDrawerState.legacyReplacementMode) {
@@ -9024,16 +9292,8 @@ async function findRoomFirstCustomerSourceBooking(roomName, time) {
         console.warn('[Booking] Не вдалося знайти клієнта для кімнати', error);
         return [];
     });
-    const candidates = (Array.isArray(bookings) ? bookings : [])
-        .filter(booking =>
-            booking
-            && !booking.linkedTo
-            && booking.status !== 'cancelled'
-            && booking.customerId
-            && sameBookingRoom(booking.room, roomName)
-        )
-        .sort((a, b) => scoreRoomCustomerSourceBooking(a, time) - scoreRoomCustomerSourceBooking(b, time));
-    return candidates[0] || null;
+    const sourceBooking = pickRoomBanquetSourceBookingFromBookings(bookings, roomName, time);
+    return roomBookingCustomerId(sourceBooking || {}) ? sourceBooking : null;
 }
 
 async function prefillRoomFirstCustomerFromRoomLine(roomName, time) {
@@ -9187,6 +9447,7 @@ function clearAutoFilledBanquetFromRoomSelection() {
 
 function resetBookingRoomSourceContext(options = {}) {
     if (options.invalidate !== false) nextBookingRoomSelectionContextToken();
+    BookingDrawerState.chosenRoomPartyBookingId = '';
     if (BookingDrawerState.activeBanquetIntent === 'add_to_existing' && BookingDrawerState.explicitBanquetContext?.groupId) {
         BookingDrawerState.roomSourceContext = null;
         BookingDrawerState.autoFilledCustomerFromRoom = null;
@@ -9208,6 +9469,7 @@ function resetBookingRoomSelectionContext(options = {}) {
 
 function clearRoomSelectionBanquetContextAfterCustomerChange(options = {}) {
     if (options.invalidate !== false) nextBookingRoomSelectionContextToken();
+    BookingDrawerState.chosenRoomPartyBookingId = '';
     if (BookingDrawerState.explicitBanquetContext?.groupId) {
         clearExplicitBookingBanquetContext({ render: false, clearSelection: true, preserveIntent: true });
     }
@@ -9217,6 +9479,7 @@ function clearRoomSelectionBanquetContextAfterCustomerChange(options = {}) {
         previousRoomContext?.sourceBookingId
         && !previousRoomContext.groupId
         && previousSourceContext?.sourceBookingId
+        && selectedRoomParties().length < 2
     );
     const autoGroupId = BookingDrawerState.autoFilledBanquetFromRoom?.groupId
         || BookingDrawerState.roomSelectionBanquetContext?.groupId
@@ -9363,6 +9626,7 @@ async function handleBookingRoomSelectionContextChange() {
         renderBookingPackageSummary();
         return;
     }
+    answerBookingTimeBanquetQuestion();
     const roomName = String(document.getElementById('roomSelect')?.value || '').trim();
     clearPreviousRoomCustomer(roomName);
     if (!roomName || ['rental', 'reserve'].includes(BookingDrawerState.roomMode)) {
@@ -9375,6 +9639,7 @@ async function handleBookingRoomSelectionContextChange() {
         sourceBooking = await fetchFreshRoomBanquetSourceBooking(roomName, targetTime);
         if (!isLatestBookingRoomSelectionContextRequest(token)) return;
     }
+    if (!sourceBooking && askWhichRoomParty()) return;
     if (!sourceBooking) {
         clearAutoFilledBanquetFromRoomSelection();
         return;
@@ -9391,6 +9656,8 @@ async function handleBookingRoomSelectionContextChange() {
         renderBookingPackageSummary();
         return;
     }
+    // The room has answered, so the question that was left by the previous client is over.
+    BookingDrawerState.activeBanquetIntent = null;
     syncAutoFilledBanquetGuestsFromRoom(sourceBooking);
     const immediateBanquetContext = attachBookingRoomSourceContext(sourceBookingToBanquetContext(sourceBooking), roomSourceContext);
     if (immediateBanquetContext.groupId) {
@@ -9460,7 +9727,7 @@ function clearSelectedCustomerLink() {
     resetBookingBanquetGroupSelector();
     BookingDrawerState.leadLinkOptOut = false;
     if (typeof renderBookingLeadLinkChoice === 'function') renderBookingLeadLinkChoice();
-    if (hadAutoRoomContext) {
+    if (hadAutoRoomContext && selectedRoomParties().length < 2) {
         BookingDrawerState.activeBanquetIntent = 'add_to_existing';
         BookingDrawerState.standaloneBookingOverride = false;
     }
@@ -9617,6 +9884,11 @@ async function selectCustomerFromSearch(customer) {
     const clearedMismatchedBanquet = clearSelectedBanquetGroupIfCustomerMismatch();
     if (hadAutoRoomContext || clearedMismatchedBanquet) {
         renderBookingCustomerSearchState(ROOM_SELECTION_CUSTOMER_CHANGED_MESSAGE);
+    }
+    // A booking of this client in the chosen room is offered in the same way as when the room is chosen after the client.
+    const roomBooking = AppState.editingBookingId || BookingDrawerState.standaloneBookingOverride ? null : pickRoomBanquetSourceBooking();
+    if (roomBooking && String(roomBookingCustomerId(roomBooking)) === String(bookingBanquetGroupSelectedCustomerId())) {
+        await handleBookingRoomSelectionContextChange();
     }
 }
 
@@ -10382,6 +10654,7 @@ async function closeBookingPanel(force = false) {
     BookingDrawerState.legacyReplacementMode = false;
     BookingDrawerState.legacyNotesFallback = false;
     BookingDrawerState.legacyGroupNameFallback = false;
+    BookingDrawerState.sumsFromBookingId = null;
     resetSelectedActivityScheduleState();
     resetBookingRoomSelectionContext();
     resetBookingBanquetGroupSelector();
@@ -10394,9 +10667,11 @@ function resetBookingEditStateForCreate() {
     AppState.editingBookingUpdatedAtVersion = null;
     BookingDrawerState.roomBookingAnimationBridge = null;
     BookingDrawerState.banquetEditContext = null;
+    syncAgreedGraduationNotice();
     BookingDrawerState.legacyReplacementMode = false;
     BookingDrawerState.legacyNotesFallback = false;
     BookingDrawerState.legacyGroupNameFallback = false;
+    BookingDrawerState.sumsFromBookingId = null;
     resetSelectedActivityScheduleState();
     resetBookingRoomSelectionContext();
     resetBookingBanquetGroupSelector();
@@ -10627,11 +10902,62 @@ function validBookingChildCount(source) {
     return count;
 }
 
+// The prices for which the opened party was booked: the server keeps them, so the form shows them too.
+async function rememberAgreedPrices(booking, context) {
+    const saved = {
+        editing: AppState.editingBookingId,
+        programmes: context?.groupId ? banquetEditProgrammes(context) : [booking],
+        kitchen: context?.packageOwnerBooking || booking,
+        addedAtCurrentPrice: false
+    };
+    BookingDrawerState.agreedPrices = saved;
+    const products = getProductsSync();
+    if (!saved.programmes.some(item => products.some(product => product.perChild && String(product.id) === String(item.programId || '')))) return;
+    try {
+        // The choice of the company of this booking, not of the main company of the person.
+        const url = timelineApiUrl(API_BASE + '/settings/added-children-price', { businessContext: booking?.businessContext });
+        const response = await fetch(url, { headers: getTimelineAuthHeaders(false) });
+        if (response.ok) saved.addedAtCurrentPrice = (await response.json()).mode === 'current';
+    } catch (error) {
+        console.warn('Added children price is unavailable', error);
+    }
+}
+
+// A pinata keeps its own saved price: see matchingParkPinataEditPrice.
+function bookingAgreedProgramme(program) {
+    const saved = BookingDrawerState.agreedPrices;
+    if (!program || !saved || saved.editing !== AppState.editingBookingId || isPinataProgram(program)) return null;
+    const booking = saved.programmes.find(item => String(item.programId || '') === String(program.id));
+    return booking ? BookingFormParts.agreedProgramme(booking, { perChild: program.perChild }) : null;
+}
+
+// A person without the right to see sums gets a booking without them, so the form can count only from the catalogue.
+function bookingAgreedSumHidden(program = null) {
+    const saved = BookingDrawerState.agreedPrices;
+    if (!saved || saved.editing !== AppState.editingBookingId || (program && isPinataProgram(program))) return false;
+    return saved.programmes.some(item => item.price === undefined && item.programId
+        && (!program || String(item.programId) === String(program.id)));
+}
+
+function bookingAgreedPriceNote(program) {
+    if (bookingAgreedSumHidden(program)) return 'Сума за каталогом. Свято тримає ціну, за якою його забронювали';
+    const agreed = bookingAgreedProgramme(program);
+    const current = toBookingMoney(program?.price || 0);
+    if (!agreed || agreed.price === current) return '';
+    const unit = agreed.perChild ? '/дит' : '';
+    return `Ціна бронювання${unit ? ` ${formatPrice(agreed.price)}${unit}` : ''}, зараз у каталозі ${formatPrice(current)}`;
+}
+
 function bookingActivityBasePriceValue(program) {
     if (!program) return 0;
-    if (!program.perChild) return toBookingMoney(program.price || 0);
-    const count = validBookingChildCount(resolveBookingChildrenCountSource({ program }));
-    return count === null ? 0 : toBookingMoney(Number(program.price || 0) * count);
+    const agreed = typeof bookingAgreedProgramme === 'function' ? bookingAgreedProgramme(program) : null;
+    if (!(agreed || program).perChild) return agreed ? agreed.amount : toBookingMoney(program.price || 0);
+    const savedCount = typeof banquetEditSavedChildren === 'function' ? banquetEditSavedChildren(program) : null;
+    const count = savedCount ?? validBookingChildCount(resolveBookingChildrenCountSource({ program }));
+    if (count === null) return 0;
+    return agreed
+        ? BookingFormParts.agreedAmount(agreed, count, BookingDrawerState.agreedPrices.addedAtCurrentPrice && program.perChild ? program.price : null).amount
+        : toBookingMoney(Number(program.price || 0) * count);
 }
 
 function bookingActivityPriceValue(program) {
@@ -10644,8 +10970,19 @@ function bookingActivityPriceValue(program) {
     return bookingActivityBasePriceValue(program);
 }
 
+/** The client's own pinata whose saved price the server left out for this person. */
+function bookingPinataPriceHidden(program) {
+    if (!program || !isPinataProgram(program)) return false;
+    if (useSelectedActivityPinataSubflow()) {
+        const state = selectedActivityPinataState(program);
+        return state.pinataMode === 'client' && state.servicePriceHidden === true;
+    }
+    return getPinataModeValue() === 'client' && document.getElementById('clientPinataServicePrice')?.disabled === true;
+}
+
 function bookingActivityPriceLabel(program) {
     if (!program) return '—';
+    if (bookingPinataPriceHidden(program)) return hiddenSumLabel(undefined);
     const price = bookingActivityPriceValue(program);
     if (program.perChild && !price) {
         return `${formatPrice(program.price || 0)}/дит`;
@@ -11410,6 +11747,7 @@ function clearBookingTimePreflightState(options = {}) {
     state.issues = [];
     state.token = 0;
     state.checkedAt = null;
+    state.checkedFor = null;
     if (changed || options.render) renderBookingTimeHint();
     if (changed && options.updateSubmit !== false) updateBookingSubmitState();
 }
@@ -11421,6 +11759,7 @@ function setBookingTimePreflightState(status, message = '', options = {}) {
     state.issues = Array.isArray(options.issues) ? options.issues.filter(Boolean) : [];
     state.token = Number(options.token || 0) || 0;
     state.checkedAt = ['free', 'conflict', 'failed'].includes(state.status) ? new Date().toISOString() : null;
+    state.checkedFor = options.checkedFor || null;
     renderBookingTimeHint();
     if (options.updateSubmit !== false) updateBookingSubmitState();
     return state;
@@ -11479,8 +11818,14 @@ function setBookingTimeContextIssue(message = '', options = {}) {
     const nextMessage = String(message || '').trim();
     const changed = String(BookingDrawerState.bookingTimeContextIssue || '') !== nextMessage;
     BookingDrawerState.bookingTimeContextIssue = nextMessage;
+    BookingDrawerState.bookingTimeAsksBanquet = Boolean(nextMessage) && options.asksBanquet === true;
     if (changed || options.render) renderBookingTimeHint();
     if (changed && options.updateSubmit !== false) updateBookingSubmitState();
+}
+
+// A room, a client or a banquet chosen by hand answers what the form asked about the banquet of the new time.
+function answerBookingTimeBanquetQuestion() {
+    if (BookingDrawerState.bookingTimeAsksBanquet) setBookingTimeContextIssue('');
 }
 
 function bookingOutsideWorkingHoursMessage(result = {}) {
@@ -11740,6 +12085,18 @@ function firstBookingTimeConflict(existingBookings = [], predicate, candidate = 
     return (existingBookings || []).find(booking => predicate(booking) && selectedActivityScheduleOverlaps(candidate, booking)) || null;
 }
 
+// The save puts a new kitchen into one banquet with the activity of its room, and a new activity with the kitchen, so the
+// booking that the new one joins does not make that room busy. Two activities at once still do, and so do two kitchens.
+// While the form asks which party of the room the booking joins, that is not known: null.
+function bookingTimeJoinedBookingId(formData = {}, existingBookings = []) {
+    if (roomPartiesInQuestion().length) return null;
+    if (AppState.editingBookingId || typeof resolveBookingCreatePath !== 'function') return '';
+    const { blocked, endpoint, sourceBookingId } = resolveBookingCreatePath({ formData });
+    if (blocked || !sourceBookingId || !String(endpoint).startsWith('/api/banquets/')) return '';
+    const joined = existingBookings.find(booking => String(booking.id) === sourceBookingId);
+    return joined && BookingFormParts.hasProgramme(joined) !== Boolean(formData.hasEvent) ? sourceBookingId : '';
+}
+
 function bookingTimeSingleSlotPreflightIssues(formData = {}, existingBookings = []) {
     const issues = [];
     if (!formData.time || !(Number(formData.duration || 0) > 0)) return issues;
@@ -11792,7 +12149,9 @@ function bookingTimeSingleSlotPreflightIssues(formData = {}, existingBookings = 
         }
     }
     if (candidate.room && isOperationalBookingRoomValue(candidate.room)) {
-        const roomConflict = existingBookings.find(booking => bookingTimeRoomConflictMatches(candidate, booking)) || null;
+        const joinedId = bookingTimeJoinedBookingId(formData, existingBookings);
+        const roomConflict = joinedId === null ? null : existingBookings.find(booking => String(booking.id) !== joinedId
+            && bookingTimeRoomConflictMatches(candidate, booking));
         if (roomConflict) {
             issues.push(bookingTimePreflightIssue(
                 'booking_time_room_conflict',
@@ -11811,6 +12170,7 @@ async function validateBookingTimeChangePreflight(token = BookingDrawerState.boo
     const excludeId = bookingEditConflictExcludeIds();
     const programs = Array.isArray(formData.activityPrograms) ? formData.activityPrograms.filter(Boolean) : [];
     let issues = [];
+    let checkedFor = null;
 
     try {
         if (formData.hasEvent && bookingMultiActivityEnabled() && programs.length > 1) {
@@ -11834,6 +12194,7 @@ async function validateBookingTimeChangePreflight(token = BookingDrawerState.boo
             if (!isLatestBookingTimeChangeToken(token)) return null;
             const existingBookings = existingScheduleBookingsForValidation(bookings, excludeId);
             issues = bookingTimeSingleSlotPreflightIssues(formData, existingBookings);
+            checkedFor = { existingBookings, joinedBookingId: bookingTimeJoinedBookingId(formData, existingBookings) };
         }
     } catch (err) {
         if (!isLatestBookingTimeChangeToken(token)) return null;
@@ -11844,11 +12205,13 @@ async function validateBookingTimeChangePreflight(token = BookingDrawerState.boo
 
     if (!isLatestBookingTimeChangeToken(token)) return null;
     if (issues.length) {
-        setBookingTimePreflightState('conflict', issues[0].message, { token, issues });
+        setBookingTimePreflightState('conflict', issues[0].message, { token, issues, checkedFor });
         renderBookingPackageSummary();
         return { valid: false, issues };
     }
-    setBookingTimePreflightState('free', 'Слот попередньо вільний. Сервер перевірить остаточно при збереженні.', { token });
+    setBookingTimePreflightState('free', checkedFor?.joinedBookingId === null
+        ? 'Чи вільна кімната, перевіримо, коли оберете свято.'
+        : 'Слот попередньо вільний. Сервер перевірить остаточно при збереженні.', { token, checkedFor });
     renderBookingPackageSummary();
     return { valid: true, issues: [] };
 }
@@ -11874,10 +12237,20 @@ function scheduleBookingTimePreflightRefresh(delay = BOOKING_TIME_PREFLIGHT_DEBO
     }, Math.max(0, Number(delay) || 0));
 }
 
+// The answer about the slot holds for the party that the booking joins. The party is known only after an answer of the server,
+// and a person may choose another client or banquet later: then the slot is checked again.
+function recheckBookingSlotForAnotherParty() {
+    const { checkedFor } = bookingTimePreflightState();
+    if (!checkedFor) return;
+    const joinedBookingId = bookingTimeJoinedBookingId(getBookingFormData(), checkedFor.existingBookings);
+    if (joinedBookingId !== checkedFor.joinedBookingId) scheduleBookingTimePreflightRefresh(0);
+}
+
 function shiftSelectedActivityScheduleDraftsByBookingTimeDelta(previousTime, nextTime) {
     if (!bookingMultiActivityEnabled()) return [];
     const programs = getSelectedActivityPrograms();
-    if (programs.length <= 1) return [];
+    // One new programme starts when the field says. A saved one keeps its own start, so it has to move as well.
+    if (programs.length <= 1 && !getSelectedActivityScheduleTimes()[String(programs[0]?.id || '')]) return [];
     const api = bookingActivityScheduleApi();
     const previous = api.normalizeSelectedActivityScheduleTime(previousTime || selectedActivityScheduleBaseTime());
     const next = api.normalizeSelectedActivityScheduleTime(nextTime);
@@ -11931,7 +12304,13 @@ async function resolveRoomSelectionBanquetContextCandidate(sourceBooking = {}, s
 
 async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDrawerState.bookingTimeChangeToken) {
     if (!isParkTimelineBookingMode() || AppState.editingBookingId || AppState.leadConversionContext?.leadRequestId) return;
-    if (BookingDrawerState.activeBanquetIntent === 'add_to_existing' && BookingDrawerState.explicitBanquetContext?.groupId) {
+    // The person chose the banquet, a separate booking, or the kitchen from whose card the programme is added: a new time
+    // does not change that.
+    const bridge = BookingDrawerState.roomBookingAnimationBridge;
+    if ((BookingDrawerState.activeBanquetIntent === 'add_to_existing' && BookingDrawerState.explicitBanquetContext?.groupId)
+        || (BookingDrawerState.manualBanquetGroupSelection && BookingDrawerState.selectedBanquetGroupId)
+        || BookingDrawerState.standaloneBookingOverride
+        || (bridge?.sourceBookingId && !bridge.groupId)) {
         setBookingTimeContextIssue('', { updateSubmit: false });
         renderBookingBanquetGroupSelector();
         return;
@@ -11947,6 +12326,10 @@ async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDr
         sourceBooking = await fetchFreshRoomBanquetSourceBooking(roomName, targetTime);
         if (!isLatestBookingTimeChangeToken(token)) return;
     }
+    if (!sourceBooking && askWhichRoomParty()) {
+        setBookingTimeContextIssue('', { updateSubmit: false });
+        return;
+    }
     if (!sourceBooking) {
         if (BookingDrawerState.roomSourceContext?.sourceBookingId || BookingDrawerState.roomSelectionBanquetContext?.sourceBookingId) {
             const staleContext = BookingDrawerState.roomSourceContext ? {
@@ -11961,11 +12344,19 @@ async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDr
                     staleReason: 'stale_source_time'
                 };
             }
-            setBookingTimeContextIssue('Для нового часу не знайдено попереднє джерельне бронювання в цій кімнаті. Оберіть банкет/кімнату вручну або створіть окремо.');
+            setBookingTimeContextIssue('Для нового часу не знайдено попереднє джерельне бронювання в цій кімнаті. Оберіть банкет/кімнату вручну або створіть окремо.', { asksBanquet: true });
             renderBookingBanquetGroupSelector();
         } else {
             setBookingTimeContextIssue('', { updateSubmit: false });
         }
+        return;
+    }
+
+    // The client was chosen by hand and has no booking in this room: another party stands there on the same day, no more.
+    if (hasManualCustomerConflictWithRoom(sourceBooking)) {
+        clearAutoFilledBanquetFromRoomSelection();
+        setBookingTimeContextIssue('', { updateSubmit: false });
+        renderBookingPackageSummary();
         return;
     }
 
@@ -11979,7 +12370,7 @@ async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDr
     if (selectedCustomerId && sourceCustomerId && String(selectedCustomerId) !== String(sourceCustomerId)) {
         BookingDrawerState.roomSourceContext = { ...sourceContext, staleReason: 'stale_source_customer' };
         BookingDrawerState.roomSelectionBanquetContext = attachBookingRoomSourceContext(sourceBookingToBanquetContext(sourceBooking), BookingDrawerState.roomSourceContext);
-        setBookingTimeContextIssue('У вибраній кімнаті на новий час інший клієнт. Клієнта не змінено; оберіть кімнату, клієнта або банкет вручну.');
+        setBookingTimeContextIssue('У вибраній кімнаті на новий час інший клієнт. Клієнта не змінено; оберіть кімнату, клієнта або банкет вручну.', { asksBanquet: true });
         renderBookingBanquetGroupSelector();
         renderBookingPackageSummary();
         return;
@@ -12007,7 +12398,7 @@ async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDr
             roomSourceContext: BookingDrawerState.roomSourceContext,
             staleReason: 'banquet_changed_needs_confirmation'
         };
-        setBookingTimeContextIssue('Новий час відповідає іншому банкету. Автоперемикання заблоковано — підтвердьте банкет вручну або створіть окреме бронювання.');
+        setBookingTimeContextIssue('Новий час відповідає іншому банкету. Автоперемикання заблоковано — підтвердьте банкет вручну або створіть окреме бронювання.', { asksBanquet: true });
         renderBookingBanquetGroupSelector();
         renderBookingPackageSummary();
         return;
@@ -12060,7 +12451,7 @@ function refreshBookingTimeDependentsAfterChange(timeValue, options = {}) {
     refreshBookingRoomSelectionContextForTimeChange(token).catch(error => {
         if (!isLatestBookingTimeChangeToken(token)) return;
         console.warn('[Booking] Failed to refresh room context after time change', error);
-        setBookingTimeContextIssue('Не вдалося оновити банкетний контекст для нового часу. Перевірте кімнату/банкет вручну.');
+        setBookingTimeContextIssue('Не вдалося оновити банкетний контекст для нового часу. Перевірте кімнату/банкет вручну.', { asksBanquet: true });
     });
     scheduleBookingTimePreflightRefresh(BOOKING_TIME_PREFLIGHT_DEBOUNCE_MS, token);
     return time;
@@ -12431,7 +12822,7 @@ function renderSelectedActivityPinataSubflow(row = {}) {
                 ` : `
                     <label>
                         <span>Послуга, ₴</span>
-                        <input type="number" min="0" step="50" data-activity-pinata-field="clientPinataServicePrice" data-activity-pinata-id="${escapeHtml(programId)}" value="${escapeHtml(String(state.clientPinataServicePrice || getClientPinataDefaultPrice()))}">
+                        <input type="number" min="0" step="50" data-activity-pinata-field="clientPinataServicePrice" data-activity-pinata-id="${escapeHtml(programId)}" ${state.servicePriceHidden ? 'disabled placeholder="приховано"' : `value="${escapeHtml(String(state.clientPinataServicePrice || getClientPinataDefaultPrice()))}"`}>
                     </label>
                     <label class="selected-activity-pinata-note">
                         <span>Нотатка</span>
@@ -12673,6 +13064,7 @@ function renderSelectedProgramSummary(program = null) {
             const activityDuration = bookingSummaryActivityDuration(item);
             const standaloneStoredPinata = BookingDrawerState.storedPinataEditPrice?.programId === String(item.id)
                 && !useSelectedActivityPinataSubflow();
+            const agreedPriceNote = bookingAgreedPriceNote(item);
             const activityPrice = standaloneStoredPinata ? formatPrice(getProgramBasePrice(item)) : bookingActivityPriceLabel(item);
             return `
             <div class="selected-activity-item${issueText ? ' has-conflict' : ''}" data-selected-activity-id="${escapeHtml(String(item.id))}">
@@ -12681,6 +13073,7 @@ function renderSelectedProgramSummary(program = null) {
                     <strong>${escapeHtml(item.code || item.label || item.name || 'Активність')}</strong>
                     <small>${escapeHtml(item.name || item.label || '')}</small>
                     <span class="selected-activity-schedule">${escapeHtml(selectedActivityScheduleLabel(row))}</span>
+                    ${agreedPriceNote ? `<span class="selected-activity-agreed-price">${escapeHtml(agreedPriceNote)}</span>` : ''}
                     ${issueText ? `<span class="selected-activity-conflict">${escapeHtml(issueText)}</span>` : ''}
                 </span>
                 <label class="selected-activity-time">
@@ -13580,6 +13973,18 @@ function getBookingFormData() {
     return baseFormData;
 }
 
+// The timeline behind the form may redraw itself at this very moment and refuse the answer as stale, although the day
+// has not changed. Ask again, so that a save does not fail because of it.
+async function readAgainIfTimelineMoved(read, attempts = 3) {
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            return await read();
+        } catch (error) {
+            if (error?.code !== 'timeline_stale_request' || attempt >= attempts) throw error;
+        }
+    }
+}
+
 async function validateBookingConflicts(lineId, time, duration, program, secondAnimator, excludeId = null) {
     invalidateBookingTimelineDateCache(bookingFormDate(), { lines: false });
     const conflict = await checkConflicts(lineId, time, duration, excludeId);
@@ -13594,14 +13999,14 @@ async function validateBookingConflicts(lineId, time, duration, program, secondA
     }
 
     if (secondAnimator) {
-        const lines = await getAnimatorLinesForBookingDate();
+        const lines = await readAgainIfTimelineMoved(() => getAnimatorLinesForBookingDate());
         const secondCandidate = selectedAnimatorLineCandidate('secondAnimatorSelect', secondAnimator);
         const secondLine = lines.find(l => l.name === secondAnimator)
             || lines.find(l => String(l.id) === String(secondCandidate?.id || ''))
             || secondCandidate;
         if (secondLine) {
             // v5.5: При редагуванні виключити linked бронювання цього ж запису
-            const allBookings = excludeId ? await getBookingsForDate(bookingFormDate()) : [];
+            const allBookings = excludeId ? await readAgainIfTimelineMoved(() => getBookingsForDate(bookingFormDate())) : [];
             const linkedId = Array.isArray(excludeId)
                 ? excludeId
                 : (allBookings.find(b => String(b.linkedTo || '') === String(excludeId || '') && b.lineId === secondLine.id)?.id || null);
@@ -13676,7 +14081,7 @@ async function checkDuplicateProgram(programId, program, time, duration, exclude
     // are conceptually different — must not block each other.
     if (program.category === 'animation' || program.category === 'custom' || program.isCustom || programId === 'anim_extra' || programId === 'custom') return true;
 
-    const allBookings = await getBookingsForDate(bookingFormDate());
+    const allBookings = await readAgainIfTimelineMoved(() => getBookingsForDate(bookingFormDate()));
     if (!isDuplicateProgramRelevantEdit(allBookings, excludeId, programId, time, duration)) return true;
     const excludedBookingIds = collectDuplicateProgramExclusionIds(allBookings, excludeId);
     const newStart = timeToMinutes(time);
@@ -13829,7 +14234,7 @@ async function validateSelectedActivitySchedule(formData = {}, options = {}) {
         ? window.BookingPriceControls?.participation(programs)?.selected || [] : [];
     const allBookings = formData.roomEvent
         ? await getAnimatorBookingsForBookingDate({ forceAnimatorView: true })
-        : await getBookingsForDate(bookingFormDate(), { force: options.force !== false });
+        : await readAgainIfTimelineMoved(() => getBookingsForDate(bookingFormDate(), { force: options.force !== false }));
     if (!isCurrentValidation()) return staleResult();
     clearSelectedActivityPreflightState();
     const existingBookings = existingScheduleBookingsForValidation(allBookings, options.excludeId || null);
@@ -14160,7 +14565,8 @@ function buildBookingObject(formData, program) {
             ? servicePrice
             : (formData.pinataMode === 'none' && isPinataProgram(program)
                 ? 0
-                : (pinataQuote?.total ?? (program.perChild && kidsCount > 0 ? program.price * kidsCount : program.price))))
+                : (pinataQuote?.total ?? (bookingAgreedProgramme(program) ? bookingActivityBasePriceValue(program)
+                    : (program.perChild && kidsCount > 0 ? program.price * kidsCount : program.price)))))
         : toBookingMoney(formData.roomReservation?.price || 0);
     const finalPrice = isMultiActivityBooking
         ? toBookingMoney(baseProgramPrice)
@@ -14219,6 +14625,15 @@ function buildBookingObject(formData, program) {
         extraData,
         paymentMethod: document.getElementById('bookingPaymentMethod')?.value || null
     };
+    if (AppState.editingBookingId) {
+        // What has no field on the screen is not sent, so the saved value stays.
+        if (!shouldPersistLegacyNotes) delete obj.notes;
+        if (!shouldPersistLegacyGroupName) delete obj.groupName;
+        if (!document.getElementById('bookingPaymentMethod')) delete obj.paymentMethod;
+    } else if (BookingDrawerState.sumsFromBookingId) {
+        // The server takes the prices that this person does not see from the booking that is being copied.
+        obj.sumsFromBookingId = BookingDrawerState.sumsFromBookingId;
+    }
 
     if (formData.roomReservation) {
         obj.extraData.roomReservation = { ...formData.roomReservation };
@@ -15346,6 +15761,29 @@ async function handleLeadBookingConflict(result, ctx) {
     return false;
 }
 
+/**
+ * A person who may not see sums sends the old booking back without them, and the server no longer knows a sum that this
+ * edit took out: of a dish, of a programme, of a rented room or inside a text. Such an edit has no undo.
+ */
+function bookingUndoLosesHiddenSum(before, saved) {
+    if (!before || typeof hiddenSumLabel !== 'function' || !hiddenSumLabel(undefined)) return false;
+    const hiddenIn = (...texts) => texts.join(' ').split('[сума прихована]').length - 1;
+    const sumsOf = booking => {
+        const extra = booking?.extraData || {};
+        const pack = extra.bookingPackage || {};
+        const sums = { notes: hiddenIn(booking?.notes), names: hiddenIn(booking?.groupName, booking?.costume, booking?.clientPinataServiceNote) };
+        for (const [type, text] of Object.entries(extra.bookingWorkspace?.comments || {})) sums[`comment ${type}`] = hiddenIn(text);
+        if (booking?.programId) sums[`programme ${booking.programId} ${booking.pinataMode || 'none'}`] = 1;
+        if (extra.roomReservation) sums[`room ${extra.roomReservation.kind}`] = 1;
+        if (pack.menuWorkflow?.mode === 'actual') sums['actual menu'] = 1;
+        for (const dish of pack.menuPositions || []) sums[`dish ${dish.id} ${dish.productId || dish.title}`] = 1 + hiddenIn(dish.title, dish.note, dish.servingNote);
+        for (const event of pack.serviceEvents || []) sums[`event ${event.id}`] = hiddenIn(event.title, event.note);
+        return sums;
+    };
+    const left = sumsOf(saved);
+    return Object.entries(sumsOf(before)).some(([key, count]) => count > (left[key] || 0));
+}
+
 async function handleBookingSubmit(e) {
     const leadSession = AppState.leadConversionContext;
     e.preventDefault();
@@ -15426,7 +15864,7 @@ async function handleBookingSubmit(e) {
 
     try {
         if (leadSession !== AppState.leadConversionContext) return;
-        const booking = buildBookingObject(formData, formData.program);
+        let booking = buildBookingObject(formData, formData.program);
         const partyAnswer = globalThis.BookingPartyChild?.answer(booking.customerId);
         if (leadSession?.leadId && Number(booking.customerId || 0) !== Number(leadSession.customerId || 0)) {
             const keep = await chooseLeadBookingAction('Залишити прив’язку ліда до вибраного клієнта?', [['yes', 'Залишити прив’язку']]);
@@ -15443,12 +15881,26 @@ async function handleBookingSubmit(e) {
             booking.id = editingBookingId;
 
             // Зберегти оригінального автора
-            const oldBookings = await getBookingsForDate(AppState.selectedDate, { force: true });
+            const oldBookings = await readAgainIfTimelineMoved(() => getBookingsForDate(AppState.selectedDate, { force: true }));
             oldBooking = BookingDrawerState.banquetEditContext?.primaryBooking
                 || oldBookings.find(b => b.id === booking.id);
+            if (replacesGraduationProgram()) {
+                if (oldBooking?.category !== 'graduation' || !formData.program || !booking.programId) {
+                    showNotification('Виберіть програму для заміни або поверніться до картки випускного.', 'warning');
+                    unlockSubmitBtn();
+                    return;
+                }
+                if (!await confirmGraduationProgramReplacement(oldBooking, booking, formData)) {
+                    unlockSubmitBtn();
+                    return;
+                }
+            }
             if (oldBooking) {
                 booking.createdBy = oldBooking.createdBy;
                 booking.createdAt = oldBooking.createdAt;
+                if (oldBooking.category === 'graduation' && !booking.paymentMethod) {
+                    booking.paymentMethod = oldBooking.paymentMethod;
+                }
                 // v8.3.2: Don't restore old extraData — respect user's choice to clear sizes
             } else {
                 resetBookingEditStateForCreate();
@@ -15469,6 +15921,13 @@ async function handleBookingSubmit(e) {
                 showNotification(editPath.error || 'Контекст редагування банкету неповний. Відкрийте форму ще раз.', 'error');
                 unlockSubmitBtn();
                 return;
+            }
+            if (editPath.kind !== 'banquet_booking_set') {
+                const shownParts = bookingFormShownParts(formData);
+                booking = { ...BookingFormParts.withoutHiddenParts(oldBooking, booking, shownParts), shownParts };
+                if (bookingSecondHostUnseen(oldBooking, formData.program)) {
+                    ['hosts', ...BOOKING_SECOND_HOST_FIELDS].forEach(field => delete booking[field]);
+                }
             }
             const banquetEditContext = BookingDrawerState.banquetEditContext;
             if (banquetEditContext?.unresolvedActivityProgramIds?.length) {
@@ -15523,21 +15982,33 @@ async function handleBookingSubmit(e) {
                 AppState.editingBookingUpdatedAtVersion = updateResult.booking.updatedAtVersion || null;
             }
             if (editPath.kind !== 'banquet_booking_set') {
-                await apiAddHistory('edit', AppState.currentUser?.username, booking);
+                await apiAddHistory('edit', AppState.currentUser?.username, { ...oldBooking, ...booking, shownParts: undefined });
             }
 
             // v5.51: Save undo for edit (store old state)
-            if (oldBooking && editPath.kind !== 'banquet_booking_set') {
+            const undoLosesSum = bookingUndoLosesHiddenSum(oldBooking, updateResult?.booking);
+            if (oldBooking && editPath.kind !== 'banquet_booking_set' && !undoLosesSum) {
                 const saved = updateResult?.booking;
+                // The server keeps what a request leaves out. So an undo empties what this edit added: a package would
+                // go on counting the new price, and a paid extra host would stay.
+                const added = Object.fromEntries(Object.keys(saved?.extraData || {}).map(key => [key, null]));
+                const oldHost = oldBooking.extraData?.extraHost;
                 pushUndo('edit', {
-                    old: { ...oldBooking }, updated: { ...booking },
+                    // An undo restores the whole booking, also what the form did not show.
+                    old: {
+                        ...oldBooking,
+                        ...(saved?.extraData ? { extraData: { ...added, ...oldBooking.extraData } } : {}),
+                        ...(booking.extraHost === undefined ? {} : { extraHost: oldHost ? { lineId: oldHost.lineId, name: oldHost.name } : null }),
+                        shownParts: { programme: true, kitchen: true, comment: 'all' }
+                    },
+                    updated: { ...booking },
                     version: saved?.updatedAt || saved?.updatedAtVersion
                         ? { updatedAt: saved.updatedAt || null, updatedAtVersion: saved.updatedAtVersion || null }
                         : undefined
                 });
-            } else if (editPath.kind === 'banquet_booking_set') {
-                // A single-row replay cannot restore a group. Never replay an
-                // unrelated earlier change as if it were the banquet update.
+            } else if (editPath.kind === 'banquet_booking_set' || undoLosesSum) {
+                // A single-row replay cannot restore a group or a sum that this person never got. Never replay an
+                // unrelated earlier change as if it were this update.
                 AppState.undoStack = [];
                 AppState.redoStack = [];
                 updateUndoRedoButtons();
@@ -15856,7 +16327,7 @@ async function handleBanquetBookingSetConflict(result, context = BookingDrawerSt
     if (window.BookingForm?.markClean) BookingForm.markClean();
     await closeBookingPanel(true);
     await renderTimeline();
-    await editBooking(bookingId);
+    await editBooking(bookingId, { banquetForm: true });
     showNotification('Форму оновлено зі свіжого snapshot банкету.', 'info');
     return true;
 }
@@ -15870,12 +16341,14 @@ async function handleOptimisticLockConflict(result, localBooking) {
 
     // Build a summary of what changed
     const changes = [];
-    if (serverData.time !== localBooking.time) changes.push(`Час: ${serverData.time}`);
-    if (serverData.room !== localBooking.room) changes.push(`Кімната: ${serverData.room}`);
-    if (serverData.status !== localBooking.status) changes.push(`Статус: ${serverData.status}`);
-    if (serverData.lineId !== localBooking.lineId) changes.push('Лінія змінена');
-    if (serverData.notes !== localBooking.notes) changes.push('Примітки змінені');
-    if (serverData.kidsCount !== localBooking.kidsCount) changes.push(`К-сть дітей: ${serverData.kidsCount}`);
+    // A field that this form did not send is not in conflict.
+    const differs = field => localBooking[field] !== undefined && serverData[field] !== localBooking[field];
+    if (differs('time')) changes.push(`Час: ${serverData.time}`);
+    if (differs('room')) changes.push(`Кімната: ${serverData.room}`);
+    if (differs('status')) changes.push(`Статус: ${serverData.status}`);
+    if (differs('lineId')) changes.push('Лінія змінена');
+    if (differs('notes')) changes.push('Примітки змінені');
+    if (differs('kidsCount')) changes.push(`К-сть дітей: ${serverData.kidsCount}`);
 
     const changesText = changes.length > 0
         ? `\n\nЗміни на сервері:\n${changes.map(c => `  - ${c}`).join('\n')}`
@@ -15926,7 +16399,7 @@ async function checkConflicts(lineId, time, duration, excludeId = null) {
     }
     const allBookings = isRoomFirstTimelineView()
         ? (await apiGetBookings(formatDate(bookingFormDate()), { timelineView: 'animators', fresh: true }) || [])
-        : await getBookingsForDate(bookingFormDate());
+        : await readAgainIfTimelineMoved(() => getBookingsForDate(bookingFormDate()));
     const excludeIds = new Set((Array.isArray(excludeId) ? excludeId : [excludeId])
         .map(normalizeBookingIdentity)
         .filter(Boolean));
@@ -16471,6 +16944,8 @@ function bookingDetailEntertainmentRowsFromMembers(entertainmentMembers = [], pa
             const subtotal = samePackageBooking && packageProgramBasePrice > 0
                 ? packageProgramBasePrice
                 : bookingPackageMoneyValue(booking.price ?? booking.amount ?? 0);
+            // The catalogue price is not the price of this party, so it does not stand in for a hidden one.
+            const hidden = subtotal === 0 ? bookingPackageHiddenSum(booking.price ?? booking.amount) : '';
             const product = bookingDetailActivityProduct(booking);
             const kidsCount = bookingDetailActivityPositiveNumber(booking.kidsCount, booking.kids_count);
             const unitPrice = bookingDetailActivityUnitPrice(booking, product, subtotal, kidsCount);
@@ -16478,9 +16953,9 @@ function bookingDetailEntertainmentRowsFromMembers(entertainmentMembers = [], pa
             const quantityLabel = perChild && kidsCount > 0
                 ? `${formatBookingMenuQuantityNumber(kidsCount)} дітей`
                 : '1 програма';
-            const unitPriceLabel = perChild && unitPrice > 0
+            const unitPriceLabel = hidden || (perChild && unitPrice > 0
                 ? `${formatPrice(unitPrice)}/дит`
-                : formatPrice(subtotal);
+                : formatPrice(subtotal));
             return {
                 id: bookingId || bookingDetailTitle(booking),
                 bookingId,
@@ -16492,7 +16967,7 @@ function bookingDetailEntertainmentRowsFromMembers(entertainmentMembers = [], pa
                 unitPrice,
                 unitPriceLabel,
                 subtotal,
-                subtotalLabel: formatPrice(subtotal),
+                subtotalLabel: hidden || formatPrice(subtotal),
                 includedInPackage: samePackageBooking
             };
         })
@@ -17145,7 +17620,8 @@ function bookingDetailPackageWithTicketOwner(packageBooking = null, ticketBookin
         ['ticketPricingContext', 'ticket_pricing_context'],
         ['ticketDayType', 'ticket_day_type'],
         ['ticketPricingDate', 'ticket_pricing_date'],
-        ['ticketPricedAt', 'ticket_priced_at']
+        ['ticketPricedAt', 'ticket_priced_at'],
+        ['ticketTariffDate', 'ticket_tariff_date']
     ].forEach(([camelKey, snakeKey]) => {
         if (ticketPackage[camelKey] !== undefined) combinedPackage[camelKey] = ticketPackage[camelKey];
         else if (ticketPackage[snakeKey] !== undefined) combinedPackage[camelKey] = ticketPackage[snakeKey];
@@ -17180,6 +17656,9 @@ function bookingDetailPackageWithTicketOwner(packageBooking = null, ticketBookin
     combinedPackage.finalTotal = moneyValue(
         programBasePrice + normalizedPositionsSubtotal + normalizedTicketSubtotal
     );
+    if (typeof hiddenSumLabel === 'function' && hiddenSumLabel(ticketSubtotal)) {
+        for (const key of ['positionsSubtotal', 'entrySubtotal', 'ticketSubtotal', 'finalTotal']) combinedPackage[key] = undefined;
+    }
     return {
         ...packageBooking,
         bookingPackage: combinedPackage,
@@ -17822,6 +18301,7 @@ async function showBookingDetails(bookingId, options = {}) {
         `<button onclick="duplicateBooking('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Повторити</button>`,
         `<button onclick="showRecurringModal('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Повторюване</button>`,
         `<button onclick="openBookingChat('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Чат команди</button>`,
+        typeof ChatShare === 'undefined' ? '' : ChatShare.buttonHtml({ kind: 'booking', id: booking.id, businessContext: booking.businessContext || booking.business_context || timelineBusinessContextValue(), className: 'booking-detail-secondary-action' }),
         roomFirstServiceBooking
             ? `<button onclick="openRoomBookingAnimationBridge('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Додати активну програму</button>`
             : '',
@@ -17976,6 +18456,7 @@ async function showBookingDetails(bookingId, options = {}) {
             <span class="status-badge status-badge--${booking.status === 'preliminary' ? 'preliminary' : 'confirmed'}">${booking.status === 'preliminary' ? '⏳ Попереднє' : '✅ Підтверджене'}</span>
         </div>
         ${commentDetailHtml}
+        ${bookingDetailSafeRender('chat-notes', booking, () => (typeof BookingChatNotes === 'undefined' ? '' : BookingChatNotes.blockHtml(booking)))}
         ${booking.groupName && !(isEducationBooking && (lesson.groupName || booking.groupName)) ? `<div class="booking-detail-row"><span class="label">Група:</span><span class="value">${escapeHtml(booking.groupName)}</span></div>` : ''}
         ${fullBanquetDetailHtml}
         ${renderLegacyBanquetEditIntegrityGuard(banquetEditIntegrityIssue)}
@@ -18177,6 +18658,61 @@ window.attachBookingToBanquetGroupFromDetails = attachBookingToBanquetGroupFromD
 
 function banquetEditBookingValue(booking = {}, camelKey, snakeKey) {
     return booking?.[camelKey] ?? booking?.[snakeKey] ?? null;
+}
+
+// An agreed graduation has no catalog program. Its price, guests, kitchen and segments live in its own card.
+function isAgreedGraduationBooking(booking = {}) {
+    return booking?.category === 'graduation' && !banquetEditBookingProgramId(booking);
+}
+
+// When such a graduation leads the banquet, the form sends only what the whole banquet shares.
+function buildAgreedGraduationPrimaryPatch(baseBooking) {
+    const patch = {
+        date: baseBooking.date,
+        room: baseBooking.room,
+        roomResourceId: baseBooking.roomResourceId ?? baseBooking.room_resource_id ?? null,
+        customerId: baseBooking.customerId ?? baseBooking.customer_id ?? null,
+        status: baseBooking.status
+    };
+    if (baseBooking.groupName) patch.groupName = baseBooking.groupName;
+    if (baseBooking.deposit) patch.deposit = baseBooking.deposit;
+    return patch;
+}
+
+// The banquet form names every agreed graduation of the banquet and locks the fields that belong to its card: the start
+// while it is the start of the graduation, and the guests and the kitchen while the banquet has no separate kitchen.
+function syncAgreedGraduationNotice(context = null) {
+    document.getElementById('bookingAgreedGraduation')?.remove?.();
+    const agreed = context?.groupId ? [context.primaryBooking, ...context.activities].filter(isAgreedGraduationBooking) : [];
+    const ownsKitchen = agreed.length > 0 && agreed[0] === context.primaryBooking && context.packageOwnerBookingId === context.primaryBookingId;
+    const lock = (block, locked) => {
+        if (!block?.style) return;
+        block.inert = locked;
+        block.style.opacity = locked ? '0.5' : '';
+    };
+    lock(document.getElementById('banquetFields'), ownsKitchen);
+    lock(document.getElementById('bookingTime')?.parentElement, agreed.length > 0 && isAgreedGraduationBooking(banquetEditStartBooking(context)));
+    if (!agreed.length) return;
+    const notice = document.createElement('section');
+    notice.id = 'bookingAgreedGraduation';
+    notice.className = 'booking-section';
+    notice.innerHTML = `<div class="booking-section-heading"><div>
+        <strong>Випускний у цьому банкеті</strong>
+        <small>Програму, ціну й час випускного погоджено, ця форма їх не змінює. Дата, спільна кімната й статус банкету діють і на нього.${!ownsKitchen ? ''
+        : BookingFormParts.carriesKitchen(context.primaryBooking) ? ' Гостей і кухню теж погоджено у випускному.'
+            : ' Кухню додають новою бронню в цій самій кімнаті.'}</small>
+    </div></div>` + agreed.map(booking => {
+        const end = addMinutesToTime(booking.time, Number(booking.duration || 0));
+        const name = booking.programName || booking.label || 'Випускний';
+        return `<p style="overflow-wrap:anywhere">${escapeHtml(`${name} · ${String(booking.time).slice(0, 5)}–${end}`)}</p>
+            <button type="button" class="booking-mini-action" data-agreed-graduation="${escapeHtml(banquetEditBookingId(booking))}">Відкрити картку випускного</button>`;
+    }).join('');
+    notice.querySelectorAll('[data-agreed-graduation]').forEach(button => {
+        button.onclick = async () => {
+            if (await closeBookingPanel() !== false) await editBooking(button.dataset.agreedGraduation);
+        };
+    });
+    document.querySelector('#bookingForm .booking-context-card')?.after(notice);
 }
 
 function buildBanquetEditPrimaryPatch(baseBooking, context = BookingDrawerState.banquetEditContext) {
@@ -18392,14 +18928,18 @@ function buildBanquetBookingSetPayload(baseBooking, formData = {}, context = Boo
         : getSelectedActivityPrograms();
     const scheduleRows = getSelectedActivityScheduleRows(programs);
     const adjustedPrimary = applyBanquetPrimaryActivitySelection(baseBooking, scheduleRows[0], programs, context);
-    let primaryPatch = buildBanquetEditPrimaryPatch(adjustedPrimary, context);
+    const agreedPrimary = isAgreedGraduationBooking(context?.primaryBooking);
+    let primaryPatch = agreedPrimary
+        ? buildAgreedGraduationPrimaryPatch(baseBooking)
+        : buildBanquetEditPrimaryPatch(adjustedPrimary, context);
     const primaryBookingId = String(context?.primaryBookingId || '').trim();
     const packageOwnerBookingId = String(context?.packageOwnerBookingId || primaryBookingId).trim();
     const packageOwnerIsPrimary = !packageOwnerBookingId || packageOwnerBookingId === primaryBookingId;
-    const packageOwnerPatch = packageOwnerIsPrimary
+    const shownParts = bookingFormShownParts(formData);
+    const packageOwnerPatch = packageOwnerIsPrimary || !shownParts.kitchen
         ? null
         : buildBanquetPackageOwnerPatch(baseBooking, formData, context);
-    if (!packageOwnerIsPrimary) {
+    if (!packageOwnerIsPrimary && !agreedPrimary) {
         primaryPatch = buildBanquetPrimaryPatchWithoutPackageOwnerData(primaryPatch, context);
     }
     const depositHydration = BookingDrawerState.depositHydration || {};
@@ -18417,16 +18957,255 @@ function buildBanquetBookingSetPayload(baseBooking, formData = {}, context = Boo
         delete primaryPatch.deposit;
         delete primaryPatch.banquetDeposit;
     }
-    return {
+    const activities = shownParts.programme
+        ? buildBanquetEditActivityBookings(adjustedPrimary, formData, context)
+            .map(booking => (booking.bookingId ? banquetEditActivityPatch(booking, context) : booking))
+        : [];
+    const sentActivityIds = new Set(activities.map(item => item.bookingId).filter(Boolean));
+    const payload = {
         primaryBookingId: context?.primaryBookingId,
-        primaryPatch,
-        ...(!packageOwnerIsPrimary ? {
+        primaryPatch: agreedPrimary ? primaryPatch : banquetEditPrimaryPatch(primaryPatch, {
+            shownParts,
+            program: scheduleRows[0]?.program,
+            packageOwnerIsPrimary,
+            baseBooking,
+            context
+        }),
+        ...(packageOwnerPatch ? {
             packageOwnerBookingId,
             packageOwnerPatch
         } : {}),
-        activities: buildBanquetEditActivityBookings(adjustedPrimary, formData, context),
+        activities,
+        // The form names what a person took out of the banquet. What it did not list is not touched.
+        removedActivityIds: shownParts.programme
+            ? banquetEditProgrammes(context).map(banquetEditBookingId)
+                .filter(id => id !== primaryBookingId && !sentActivityIds.has(id))
+            : [],
+        shownParts,
         expectedGroupUpdatedAt: context?.expectedGroupUpdatedAt
     };
+    attachBanquetEditStart(payload, baseBooking, formData, context);
+    attachBanquetEditComment(payload, context);
+    return payload;
+}
+
+// Programmes carry their own start in the rows. Otherwise the field moves the kitchen or the main booking, and the rest
+// of the banquet keeps its time.
+function attachBanquetEditStart(payload, baseBooking, formData, context) {
+    if (formData.hasEvent && context?.primaryIsActivity) return;
+    delete payload.primaryPatch.time;
+    const shown = banquetEditStartBooking(context, formData);
+    if (formData.hasEvent || isAgreedGraduationBooking(shown)) return;
+    const shownId = banquetEditBookingId(shown);
+    const patch = payload.packageOwnerPatch && shownId === payload.packageOwnerBookingId
+        ? payload.packageOwnerPatch
+        : payload.primaryPatch;
+    patch.time = baseBooking.time;
+}
+
+// The programmes of a banquet as the form lists them: the main booking first and one row for each programme.
+function banquetEditProgrammes(context = BookingDrawerState.banquetEditContext) {
+    const listed = new Set();
+    return [
+        ...(context?.primaryIsActivity ? [context.primaryBooking] : []),
+        ...(context?.activities || [])
+    ].filter(booking => {
+        const programId = banquetEditBookingProgramId(booking);
+        if (!programId || listed.has(programId)) return false;
+        listed.add(programId);
+        return true;
+    });
+}
+
+function banquetEditProgramme(programId, context = BookingDrawerState.banquetEditContext) {
+    return banquetEditProgrammes(context).find(booking => banquetEditBookingProgramId(booking) === String(programId || '')) || null;
+}
+
+// The programme that the person opened, or the first one of the banquet.
+function banquetEditOpenedProgramme(context = BookingDrawerState.banquetEditContext) {
+    const programmes = banquetEditProgrammes(context);
+    return programmes.find(booking => banquetEditBookingId(booking) === String(context?.anchorBookingId || '')) || programmes[0] || null;
+}
+
+// Whose comment the form shows: of the kitchen, of the opened programme or of the main booking.
+function banquetEditCommentBooking(type, context = BookingDrawerState.banquetEditContext) {
+    return (type === 'kitchen' ? context?.packageOwnerBooking : type === 'activity' ? banquetEditOpenedProgramme(context) : null)
+        || context?.primaryBooking || null;
+}
+
+// A programme that is not in the catalogue has the name and the length that a person typed.
+function banquetEditOwnProgramme(context = BookingDrawerState.banquetEditContext) {
+    return banquetEditProgrammes(context).find(booking => findBookingProductById(banquetEditBookingProgramId(booking))?.isCustom) || null;
+}
+
+const BANQUET_EDIT_COMMON_FIELDS = ['bookingNotes', 'kidsCountInput', 'costumeSelect', 'customName', 'customDuration'];
+
+// A banquet has several bookings, but the form has one comment, one children and one costume field. They show the kitchen
+// or the opened programme, and the form remembers what they showed: until a person changes a field, every booking keeps
+// its own value.
+function fillBanquetEditFields(context = BookingDrawerState.banquetEditContext) {
+    if (!context?.groupId) return;
+    const commentType = bookingCommentTypeForFormData(getBookingFormData());
+    const commentBooking = banquetEditCommentBooking(commentType, context);
+    const comment = isAgreedGraduationBooking(commentBooking)
+        ? bookingWorkspaceCommentForDisplay(commentBooking)?.text
+        : bookingCommentValueForType(bookingWorkspaceCommentsFromBooking(commentBooking), commentType);
+    const programme = banquetEditOpenedProgramme(context);
+    const values = { bookingNotes: comment || commentBooking?.notes || '' };
+    if (programme) {
+        const children = Number(programme.kidsCount ?? programme.kids_count) || '';
+        if (typeof ensureCostumeSelectOption === 'function') ensureCostumeSelectOption(programme.costume);
+        Object.assign(values, { kidsCountInput: String(children), costumeSelect: programme.costume || '' });
+    }
+    const own = banquetEditOwnProgramme(context);
+    if (own) Object.assign(values, { customName: own.programName || '', customDuration: String(own.duration || 30) });
+    for (const [id, value] of Object.entries(values)) {
+        const field = document.getElementById(id);
+        if (field) field.value = value;
+    }
+    BookingDrawerState.legacyNotesFallback = bookingEditsLegacyNotes(commentBooking, commentType);
+    context.shownFields = { commentType, commentBookingId: banquetEditBookingId(commentBooking) };
+    for (const id of BANQUET_EDIT_COMMON_FIELDS) {
+        context.shownFields[id] = document.getElementById(id)?.value ?? '';
+    }
+}
+
+// Whose start the form shows: of the first programme, of the kitchen or of the main booking.
+function banquetEditStartBooking(context = BookingDrawerState.banquetEditContext, formData = getBookingFormData()) {
+    if (!context?.groupId) return null;
+    if (formData.hasEvent && !context.primaryIsActivity) {
+        const [first] = banquetEditProgrammes(context).filter(booking => booking.time)
+            .sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+        if (first) return first;
+    }
+    const showsKitchen = formData.kitchenEnabled && !formData.hasEvent && !formData.roomReservation;
+    return (showsKitchen && context.packageOwnerBooking) || context.primaryBooking || null;
+}
+
+function showBookingEditStart(booking, context = BookingDrawerState.banquetEditContext) {
+    const shown = banquetEditStartBooking(context) || booking;
+    syncAgreedGraduationNotice(context);
+    if (!shown) return;
+    setBookingLegacyWorkingHoursSnapshot(shown);
+    syncBookingTimeControlToHydratedActivityStart(shown.time);
+}
+
+function banquetEditFieldChanged(id, context = BookingDrawerState.banquetEditContext) {
+    return !context?.shownFields || context.shownFields[id] !== (document.getElementById(id)?.value ?? '');
+}
+
+// The own number of children of a saved programme while the common field is untouched.
+function banquetEditSavedChildren(program, context = BookingDrawerState.banquetEditContext) {
+    if (!context?.groupId || banquetEditFieldChanged('kidsCountInput', context)) return null;
+    const saved = banquetEditProgramme(program?.id, context);
+    return Number(saved?.kidsCount ?? saved?.kids_count) || null;
+}
+
+const BANQUET_EDIT_PINATA_FIELDS = [
+    'pinataMode', 'pinataNumber', 'pinataFillerNumber', 'pinataFiller', 'clientPinataServicePrice', 'clientPinataServiceNote',
+    'label', 'price'
+];
+
+// A saved programme of the banquet: only what its row in the form shows. The rest, with the agreed price, the room, the
+// client and the notes, is not sent and stays.
+function banquetEditActivityPatch(booking, context = BookingDrawerState.banquetEditContext) {
+    const program = findBookingProductById(booking.programId) || { id: booking.programId, category: booking.category };
+    const isPinata = isPinataProgram(program);
+    const patch = Object.fromEntries([
+        'bookingId', 'programId', 'time',
+        ...(selectedActivityRequiresSecondAnimator(program) ? BOOKING_SECOND_HOST_FIELDS : []),
+        ...(isPinata ? BANQUET_EDIT_PINATA_FIELDS : []),
+        ...(banquetEditSavedChildren(program, context) ? [] : ['kidsCount']),
+        ...(banquetEditFieldChanged('costumeSelect', context) ? ['costume'] : [])
+    ].map(field => [field, booking[field]]));
+    const { tshirt_sizes: shirts, pinataCatalogQuote, bookingPackage } = booking.extraData || {};
+    patch.extraData = {
+        ...(shirts ? { tshirt_sizes: shirts } : {}),
+        ...(isPinata ? { ...(pinataCatalogQuote ? { pinataCatalogQuote } : {}), bookingPackage } : {})
+    };
+    if (program.isCustom && ['customName', 'customDuration'].some(id => banquetEditFieldChanged(id, context))) {
+        const programName = document.getElementById('customName')?.value.trim() || program.name;
+        const duration = parseInt(document.getElementById('customDuration')?.value, 10) || 30;
+        Object.assign(patch, { programName, duration, label: `${programName}(${duration})` });
+    }
+    return patch;
+}
+
+// The main booking of a banquet: its programme and its kitchen only when they were on the screen. A programme that the
+// person left as it was keeps its saved name, length, price and children.
+function banquetEditPrimaryPatch(primaryPatch, { shownParts, program, packageOwnerIsPrimary, baseBooking, context }) {
+    const primary = context?.primaryBooking || {};
+    const listsProgramme = Boolean(shownParts.programme && context?.primaryIsActivity && program);
+    const patch = BookingFormParts.withoutHiddenParts(primary, primaryPatch, {
+        ...shownParts,
+        programme: listsProgramme,
+        kitchen: shownParts.kitchen && packageOwnerIsPrimary
+    });
+    // The comment goes to the booking that it belongs to: see attachBanquetEditComment.
+    delete patch.notes;
+    patch.extraData = { ...patch.extraData };
+    delete patch.extraData.bookingWorkspace;
+    if (!listsProgramme) return patch;
+
+    const children = banquetEditSavedChildren(program, context);
+    const costumeChanged = banquetEditFieldChanged('costumeSelect', context);
+    if (banquetEditBookingProgramId(primary) === String(program.id)) {
+        if (children) delete patch.kidsCount;
+        if (!costumeChanged) delete patch.costume;
+        if (bookingSecondHostUnseen(primary, program)) BOOKING_SECOND_HOST_FIELDS.forEach(field => delete patch[field]);
+        if (!isPinataProgram(program)) {
+            ['label', 'programName', 'programCode', 'category', 'duration', 'hosts', 'price', 'programBasePrice']
+                .forEach(field => delete patch[field]);
+            delete patch.extraData.bookingPackage;
+        }
+    } else {
+        // The first programme was taken out and the next one moves into the main booking with what is its own.
+        const moved = banquetEditProgramme(program.id, context);
+        if (children) patch.kidsCount = children;
+        if (moved && !costumeChanged) patch.costume = moved.costume || null;
+        if (moved) {
+            patch.extraData.bookingWorkspace = banquetEditCommentWorkspace(primary, 'activity',
+                bookingWorkspaceCommentsFromBooking(moved).activity || moved.notes);
+        }
+    }
+    if (program.isCustom) {
+        for (const field of ['label', 'programName', 'duration']) patch[field] = baseBooking[field];
+    }
+    return patch;
+}
+
+function banquetEditCommentWorkspace(booking, type, text) {
+    return {
+        ...bookingWorkspaceFromBooking(booking),
+        comments: { ...bookingWorkspaceCommentsFromBooking(booking), [type]: normalizeBookingCommentText(text) }
+    };
+}
+
+function attachBanquetEditComment(payload, context = BookingDrawerState.banquetEditContext) {
+    const { commentType, commentBookingId } = context?.shownFields || {};
+    if (!commentBookingId || !banquetEditFieldChanged('bookingNotes', context)) return;
+    const text = document.getElementById('bookingNotes')?.value || '';
+    if (commentType === 'legacy') {
+        payload.primaryPatch.notes = text;
+        return;
+    }
+    const saved = banquetEditCommentBooking(commentType, context);
+    if (isAgreedGraduationBooking(saved)) {
+        payload.primaryPatch.notes = text;
+        return;
+    }
+    const movedToPrimary = payload.removedActivityIds.includes(commentBookingId)
+        && banquetEditBookingProgramId(saved) === String(payload.primaryPatch.programId || '');
+    const patch = movedToPrimary || commentBookingId === payload.primaryBookingId ? payload.primaryPatch
+        : commentBookingId === payload.packageOwnerBookingId ? payload.packageOwnerPatch
+            : payload.activities.find(item => item.bookingId === commentBookingId);
+    if (!patch) return;
+    patch.extraData = {
+        ...patch.extraData,
+        bookingWorkspace: banquetEditCommentWorkspace(movedToPrimary ? context.primaryBooking : saved, commentType, text)
+    };
+    // Old notes that the field showed are edited together with it.
+    if (BookingDrawerState.legacyNotesFallback) patch.notes = text;
 }
 
 function banquetEditBookingProgramId(booking = {}) {
@@ -18466,7 +19245,9 @@ function createBanquetEditContext(snapshot = {}, anchorBookingId = '') {
     ) || null;
     const primaryIsActivity = primaryMember?.isActivityCandidate !== undefined
         ? Boolean(primaryMember.isActivityCandidate)
-        : (!primaryMember?.isKitchenCandidate && Boolean(banquetEditBookingProgramId(primaryBooking)));
+        : Boolean(banquetEditBookingProgramId(primaryBooking))
+            // One booking can hold a programme and its kitchen.
+            && (!primaryMember?.isKitchenCandidate || BookingFormParts.isProgrammeCategory(primaryBooking.category));
     const allBookingIds = new Set([primaryBookingId]);
     activities.forEach(item => {
         const id = banquetEditBookingId(item);
@@ -18503,22 +19284,29 @@ function applyBanquetEditContextSnapshot(snapshot = null, anchorBookingId = '') 
     if (!context) return null;
     BookingDrawerState.banquetEditContext = context;
     hydrateBanquetEditActivityState(context);
+    fillBanquetEditFields(context);
+    showBookingEditStart(context.primaryBooking, context);
+    renderBookingPackageSummary();
     return context;
 }
 
 async function refreshBanquetEditContextAfterSave(updateResult = {}, previousContext = null) {
     const bookingId = previousContext?.primaryBookingId || AppState.editingBookingId;
-    const responseContext = applyBanquetEditContextSnapshot(updateResult?.banquetGroup, bookingId);
+    const openedBookingId = previousContext?.anchorBookingId || bookingId;
+    const responseContext = applyBanquetEditContextSnapshot(updateResult?.banquetGroup, openedBookingId);
     if (!bookingId || typeof apiGetBanquetByBooking !== 'function') {
         showNotification('Склад банкету збережено, але свіжий snapshot недоступний. Форма залишилась відкритою.', 'warning');
         return null;
     }
     const snapshot = await apiGetBanquetByBooking(bookingId);
-    const freshContext = applyBanquetEditContextSnapshot(snapshot, bookingId);
+    const freshContext = applyBanquetEditContextSnapshot(snapshot, openedBookingId);
     if (!snapshot || snapshot.success === false || !freshContext) {
         if (responseContext) {
             BookingDrawerState.banquetEditContext = responseContext;
             hydrateBanquetEditActivityState(responseContext);
+            fillBanquetEditFields(responseContext);
+            showBookingEditStart(responseContext.primaryBooking, responseContext);
+            renderBookingPackageSummary();
             AppState.editingBookingUpdatedAt = responseContext.primaryBooking?.updatedAt
                 || AppState.editingBookingUpdatedAt;
             AppState.editingBookingUpdatedAtVersion = responseContext.primaryBooking?.updatedAtVersion || null;
@@ -18579,6 +19367,7 @@ function hydrateBanquetEditActivityState(context = null) {
             pinataFiller: String(banquetEditBookingValue(booking, 'pinataFiller', 'pinata_filler') || ''),
             pinataFillerNumber: String(banquetEditBookingValue(booking, 'pinataFillerNumber', 'pinata_filler_number') || ''),
             clientPinataServicePrice: String(banquetEditBookingValue(booking, 'clientPinataServicePrice', 'client_pinata_service_price') ?? ''),
+            servicePriceHidden: pinataServiceSumHidden(booking),
             clientPinataServiceNote: String(banquetEditBookingValue(booking, 'clientPinataServiceNote', 'client_pinata_service_note') || '')
         };
         secondAnimatorFields[programId] = {
@@ -18892,6 +19681,12 @@ async function editBooking(bookingId, options = {}) {
         showNotification('Snapshot банкету неповний: немає primary booking або версії групи. Редагування заблоковано.', 'error');
         return;
     }
+    if (banquetEditContext && isAgreedGraduationBooking(anchorBooking) && !options.banquetForm) {
+        return openGraduationBookingCard(anchorBooking, { ...options, banquet: banquetEditContext });
+    }
+    if (!banquetEditContext && anchorBooking.category === 'graduation' && !options.graduationProgramReplacement) {
+        return openGraduationBookingCard(anchorBooking, options);
+    }
     if (shouldRouteBookingEditToAnimatorView(anchorBooking, options, banquetEditContext)) {
         return openAnimationBookingInAnimatorView(anchorBooking.id, 'edit');
     }
@@ -18906,15 +19701,20 @@ async function editBooking(bookingId, options = {}) {
     AppState.editingBookingUpdatedAtVersion = booking.updatedAtVersion || null;
 
     // Відкрити панель з даними бронювання
-    const panelLineSource = banquetEditContext && !banquetEditContext.primaryIsActivity ? anchorBooking : booking;
+    const panelLineSource = banquetEditContext && !banquetEditContext.primaryIsActivity
+        && !(options.banquetForm && isRoomFirstTimelineView()) ? anchorBooking : booking;
     const panelLineId = isRoomFirstTimelineView()
         ? (panelLineSource.roomResourceId || panelLineSource.room_resource_id || panelLineSource.resourceId || panelLineSource.room || panelLineSource.lineId)
         : panelLineSource.lineId;
-    const opened = await openBookingPanel(booking.time, panelLineId, { roomReservation: booking.extraData?.roomReservation });
+    const opened = await openBookingPanel(booking.time, panelLineId, {
+        roomReservation: booking.extraData?.roomReservation, sumsHidden: booking.price === undefined
+    });
     if (opened === false) return false;
     const educationHydrationOwner = beginEducationEditHydration();
     try {
+    BookingDrawerState.graduationProgramTarget = options.graduationProgramReplacement ? bookingId : null;
     BookingDrawerState.banquetEditContext = banquetEditContext;
+    await rememberAgreedPrices(booking, banquetEditContext);
     if (banquetEditContext?.groupId) {
         BookingDrawerState.selectedBanquetGroupId = banquetEditContext.groupId;
         BookingDrawerState.manualBanquetGroupSelection = false;
@@ -18930,9 +19730,10 @@ async function editBooking(bookingId, options = {}) {
         editBtn.dataset.readyText = editBtn.textContent;
     }
     hydrateBookingWorkspace(booking);
-    const editCommentType = bookingCommentTypeForBooking(booking);
+    // The field shows the comment that this form saves: of the kitchen, of the programme or of the booking.
+    const editCommentType = bookingCommentTypeForFormData(getBookingFormData());
     const editComments = bookingWorkspaceCommentsFromBooking(booking);
-    BookingDrawerState.legacyNotesFallback = isParkTimelineBookingMode() && Boolean(booking.notes);
+    BookingDrawerState.legacyNotesFallback = bookingEditsLegacyNotes(booking, editCommentType);
     BookingDrawerState.legacyGroupNameFallback = isParkTimelineBookingMode() && Boolean(booking.groupName);
 
     // Заповнити форму
@@ -18995,7 +19796,9 @@ async function editBooking(bookingId, options = {}) {
             if (mode === 'client') {
                 const priceInput = document.getElementById('clientPinataServicePrice');
                 const noteInput = document.getElementById('clientPinataServiceNote');
-                if (priceInput) priceInput.value = bookingPinataField(booking, 'clientPinataServicePrice', 'client_pinata_service_price') ?? getClientPinataDefaultPrice();
+                const servicePrice = bookingPinataField(booking, 'clientPinataServicePrice', 'client_pinata_service_price');
+                if (priceInput) priceInput.value = servicePrice ?? getClientPinataDefaultPrice();
+                closeHiddenSumField(priceInput, pinataServiceSumHidden(booking));
                 if (noteInput) noteInput.value = bookingPinataField(booking, 'clientPinataServiceNote', 'client_pinata_service_note') || '';
             }
         }
@@ -19018,6 +19821,9 @@ async function editBooking(bookingId, options = {}) {
                 if (inp) inp.value = sizes[s] || 0;
             });
         }
+    } else if (options.graduationProgramReplacement && booking.kidsCount) {
+        // The new programme is for the same children: without them the form would take the number of guests.
+        document.getElementById('kidsCountInput').value = booking.kidsCount;
     }
 
     if (banquetEditContext) hydrateBanquetEditActivityState(banquetEditContext);
@@ -19083,10 +19889,11 @@ async function editBooking(bookingId, options = {}) {
         await window.BookingPriceControls?.restore(booking);
     }
     if (BookingDrawerState.storedPinataEditPrice) renderSelectedProgramSummary();
+    fillBanquetEditFields(banquetEditContext);
     renderBookingPackageSummary();
     syncBookingCommentFieldPresentation(getBookingFormData());
-    setBookingLegacyWorkingHoursSnapshot(booking);
-    syncBookingTimeControlValue(booking.time, { syncTimeline: false });
+    showBookingEditStart(booking, banquetEditContext);
+    if (options.graduationProgramReplacement) updateBookingSubmitState();
     if (window.BookingForm?.markClean) BookingForm.markClean();
     } catch (error) {
         if (!educationHydrationOwner) throw error;
@@ -19122,7 +19929,9 @@ async function duplicateBooking(bookingId) {
     const panelLineId = isRoomFirstTimelineView()
         ? (booking.roomResourceId || booking.room_resource_id || booking.resourceId || booking.room || booking.lineId)
         : booking.lineId;
-    await openBookingPanel(booking.time, panelLineId, { roomReservation: booking.extraData?.roomReservation });
+    await openBookingPanel(booking.time, panelLineId, {
+        roomReservation: booking.extraData?.roomReservation, sumsHidden: booking.price === undefined
+    });
 
     // Заголовок для дублювання
     const dupH3 = document.querySelector('#bookingPanel .panel-header h3');
@@ -19133,6 +19942,7 @@ async function duplicateBooking(bookingId) {
         duplicateSubmit.dataset.readyText = duplicateSubmit.textContent;
     }
     hydrateBookingWorkspace(booking);
+    BookingDrawerState.sumsFromBookingId = booking.id;
 
     // Pre-fill форму (ідентично editBooking)
     await loadBookingRoomResourcesForSelect({
@@ -19224,6 +20034,354 @@ async function duplicateBooking(bookingId) {
     syncBookingCommentFieldPresentation(getBookingFormData());
     if (window.BookingForm?.markClean) BookingForm.markClean();
     showNotification('Форму заповнено — оберіть час та аніматора', 'info');
+}
+
+// ==========================================
+// GRADUATION BOOKING CARD
+// ==========================================
+
+/** The form was opened by «Замінити програму» of a graduation card. */
+function replacesGraduationProgram() {
+    const target = BookingDrawerState.graduationProgramTarget;
+    return Boolean(target) && target === AppState.editingBookingId;
+}
+
+// A new programme ends the agreed terms of a graduation, so a person sees both sides before the save. The sum comes first:
+// a low window shows only the first lines, the rest scrolls.
+function confirmGraduationProgramReplacement(saved, booking, formData) {
+    // The form counts the programme. The server also adds a paid extra host, a discount and the kitchen that is not on the screen.
+    const unseenKitchen = bookingFormShownParts(formData).kitchen ? 0 : BookingFormParts.storedKitchenTotal(saved);
+    const extraHost = booking.extraHost ? BookingPriceControls.participation(getSelectedActivityPrograms()).amount : 0;
+    const newPrice = booking.promoExpectedPrice ?? toBookingMoney(Number(booking.price) + extraHost + unseenKitchen);
+    const change = (before, after) => (before === after ? after : `${before} → ${after}`);
+    const times = item => `${item.time}–${addMinutesToTime(item.time, Number(item.duration || 0))}`;
+    const quoteNumber = saved.extraData?.quoteNumber;
+    return confirmModal([
+        'Замінити погоджений випускний?',
+        `Сума: ${change(formatPrice(saved.price), formatPrice(newPrice))}${unseenKitchen ? `, з них кухня ${formatPrice(unseenKitchen)}` : ''}`,
+        `Час: ${change(times(saved), times(booking))}`,
+        `Програма: ${change(saved.programName || saved.label || 'Випускний', booking.programName)}`,
+        ...(booking.kidsCount ? [`Дітей: ${change(String(saved.kidsCount || 0), String(booking.kidsCount))}`] : []),
+        '',
+        'Погоджена сума й частини випускного більше не діятимуть. Гості, кухня, клієнт і завдаток лишаються.',
+        ...(quoteNumber ? [`Кошик ${quoteNumber} лишиться зі старою сумою.`] : [])
+    ].join('\n'), {
+        type: 'warning',
+        okText: 'Замінити програму',
+        cancelText: 'Повернутися до форми',
+        safeDefault: true,
+        scrollable: true,
+        initialFocus: '.confirm-cancel'
+    });
+}
+
+// A graduation is an existing, agreed booking. Do not rebuild it from catalog defaults.
+async function openGraduationBookingCard(booking, options) {
+    if (document.getElementById('graduationBookingCard')) return false;
+    const business = window.TimelineBusinessContext?.current?.()?.apiValue;
+    const actor = AppState.currentUser?.username;
+    const sameBusiness = () => business === window.TimelineBusinessContext?.current?.()?.apiValue
+        && AppState.currentUser?.username === actor;
+    const valuesOf = record => ({
+        date: normalizeBookingDateKey(record.date || AppState.selectedDate),
+        time: String(record.time).slice(0, 5),
+        kidsCount: String(record.kidsCount ?? ''),
+        notes: bookingWorkspaceCommentForDisplay(record)?.text || ''
+    });
+    const roomIdOf = record => String(record.roomResourceId || record.room_resource_id || '');
+    const dayText = value => String(value).split('-').reverse().join('.');
+    // Inside a banquet the day and the client belong to the whole banquet; its main booking also keeps the common room.
+    const banquet = options.banquet || null;
+    const leadsBanquet = banquet?.primaryBookingId === String(booking.id);
+    // What the server has now. A change is always the difference with it.
+    let saved = booking;
+    let original = valuesOf(booking);
+    let roomId = roomIdOf(booking);
+    const days = new Set([original.date]);
+    const modal = document.createElement('dialog');
+    modal.id = 'graduationBookingCard';
+    modal.setAttribute('aria-labelledby', 'gradEditTitle');
+    modal.style.cssText = 'color:var(--gray-800);background:var(--white,#fff);padding:20px;border-radius:18px;border:1px solid var(--gray-300);width:min(590px,95vw);max-height:92dvh;overflow:auto';
+    modal.innerHTML = `<form style="display:grid;gap:12px;min-width:0">
+        <h2 id="gradEditTitle">Випускний</h2>
+        <strong data-info style="overflow-wrap:anywhere"></strong>
+        <div data-banquet hidden style="overflow-wrap:anywhere"><span style="display:block;margin-bottom:8px"></span><button type="button">Відкрити форму банкету</button></div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px">
+            <label>Дата <input required type="date" name="date"></label>
+            <label>Початок <input required type="time" step="60" name="time"></label>
+            <label>Дітей <input style="width:85px" type="number" min="1" step="1" name="kidsCount"></label>
+        </div>
+        <label>Кімната учасника<select style="display:block;width:100%" name="room"></select></label>
+        <strong data-client></strong>
+        <label>Змінити клієнта<input name="customer" placeholder="Ім’я або телефон" style="display:block;width:100%" autocomplete="off"></label>
+        <div data-results></div>
+        <label>Примітка<textarea name="notes" maxlength="2000" rows="3" style="display:block;width:100%"></textarea></label>
+        <p>Кількість дітей не змінює погоджену суму чи кухню.<span data-status-hint> Для статусу використовуйте дії у деталях бронювання.</span></p>
+        <div role="alert" style="overflow-wrap:anywhere"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button type="submit" class="btn-primary">Зберегти</button>
+            <button type="button" data-close>Скасувати</button>
+            <button type="button" data-program>Замінити програму</button>
+        </div>
+    </form>`;
+    const el = selector => modal.querySelector(selector);
+    const form = el('form');
+    modal.style.margin = 'auto';
+    modal.style.boxShadow = '0 16px 60px #071c2855';
+    modal.style.background = document.documentElement.dataset.theme === 'dark' ? '#162323' : '#fff';
+    modal.style.color = document.documentElement.dataset.theme === 'dark' ? '#eef8f2' : '#153931';
+    modal.style.font = '16px/1.4 Nunito, sans-serif';
+    el('h2').style.cssText = 'padding:14px 18px;background:#113e35;color:white;border-radius:12px;margin:0';
+    form.querySelectorAll('input,textarea,select,button').forEach(field => {
+        field.style.font = 'inherit';
+        field.style.minHeight = '44px';
+        field.style.border = '1px solid #789589';
+        field.style.borderRadius = '8px';
+        field.style.padding = '7px 10px';
+        field.style.maxWidth = '100%';
+    });
+    el('button[type=submit]').style.cssText += ';background:#05664c;color:white;font-weight:800';
+    const fields = form.elements;
+    const issue = message => { el('[role=alert]').textContent = message; };
+    for (const [key, value] of Object.entries(original)) fields[key].value = value;
+    const showTerms = () => {
+        const price = saved.price == null ? '' : ' · ' + Number(saved.price).toLocaleString('uk-UA', {minimumFractionDigits: 2}) + ' ₴';
+        el('[data-info]').textContent = (saved.programName || 'Випускний') + ' · ' + saved.duration + ' хв' + price;
+    };
+    showTerms();
+    const room = fields.room;
+    room.add(new Option(booking.room || 'Поточна кімната', roomId, true, true));
+    if (banquet) {
+        // A kitchen has the name of the client in its place for a programme.
+        const isKitchen = item => roomBookingLooksLikeKitchen(item) && !BookingFormParts.hasProgramme(item);
+        const others = (banquet.snapshot?.members || []).map(member => member.booking || {})
+            .filter(item => item.id && String(item.id) !== String(booking.id))
+            .map(item => (isKitchen(item) ? 'Кухня' : item.programName || item.label || 'Бронювання') + ' о ' + String(item.time || '').slice(0, 5));
+        const block = el('[data-banquet]');
+        block.hidden = false;
+        block.querySelector('span').textContent = 'Випускний у банкеті' + (others.length ? ' разом із: ' + others.join(', ') : '')
+            + (leadsBanquet ? '. Дата, клієнт, кімната й статус' : '. Дата, клієнт і статус')
+            + ' спільні: їх змінюють у формі банкету, і випускний піде за нею.';
+        block.querySelector('button').onclick = async () => {
+            if (pending || !sameBusiness()) return;
+            if (Object.keys(changes()).length) return issue('Спочатку збережіть зміни або скасуйте їх.');
+            modal.close();
+            // «Свята» cannot save a banquet without a programme of the catalogue, «Кімнати» can.
+            if (!isRoomFirstTimelineView() && !banquetEditProgrammes(banquet).length) {
+                showNotification('Перемикаю у «Кімнати», бо дату, кімнату й статус цього банкету змінюють там.', 'info');
+                await window.TimelineView?.set?.('rooms');
+            }
+            await editBooking(booking.id, { banquetForm: true });
+        };
+        fields.date.disabled = true;
+        room.disabled = leadsBanquet;
+        fields.customer.disabled = true;
+        fields.customer.closest('label').hidden = true;
+        el('[data-program]').hidden = true;
+        el('[data-status-hint]').hidden = true;
+    }
+    const clientLabel = el('[data-client]');
+    const clientText = customer => [customer.name || 'Клієнт', String(customer.phone || '').slice(-4)].filter(Boolean).join(' · ');
+    let customerId = booking.customerId;
+    let savedClient = booking.customerName || booking.customer?.name || (customerId ? 'Клієнт № ' + customerId : 'Клієнта не вибрано');
+    const showSavedClient = () => { if (customerId === saved.customerId) clientLabel.textContent = savedClient; };
+    const loadSavedClient = async () => {
+        showSavedClient();
+        const id = saved.customerId;
+        const customer = id ? await apiGetCustomer(id) : null;
+        if (!customer?.name || !modal.open || !sameBusiness() || id !== saved.customerId) return;
+        savedClient = clientText(customer);
+        showSavedClient();
+    };
+    let pending = false;
+    let leaving = false;
+    let search = 0;
+    let timer;
+    fields.customer.oninput = () => {
+        clearTimeout(timer);
+        const token = ++search;
+        const result = el('[data-results]');
+        result.replaceChildren();
+        const query = fields.customer.value.trim();
+        customerId = saved.customerId;
+        showSavedClient();
+        if (query.length < 2) return;
+        timer = setTimeout(async () => {
+            if (!sameBusiness()) return;
+            const answer = await apiCall('GET', timelineApiUrl('/customers/search?q=' + encodeURIComponent(query)));
+            if (!modal.open || !sameBusiness() || search !== token) return;
+            const rows = Array.isArray(answer) ? answer : answer?.customers;
+            if (!Array.isArray(rows)) {
+                result.textContent = answer?.status === 403
+                    ? 'Для вашої ролі пошук клієнтів закрито.'
+                    : 'Пошук зараз не відповідає. Спробуйте ще раз за хвилину.';
+                return;
+            }
+            if (!rows.length) result.textContent = 'Нікого не знайдено. Перевірте прізвище або телефон.';
+            for (const row of rows) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = clientText(row);
+                button.onclick = () => {
+                    if (!sameBusiness()) return;
+                    customerId = Number(row.id);
+                    clientLabel.textContent = button.textContent;
+                    fields.customer.value = '';
+                    result.replaceChildren();
+                };
+                result.append(button);
+            }
+        }, 300);
+    };
+    const changes = () => {
+        const patch = {};
+        for (const [key, value] of Object.entries(original)) {
+            if (fields[key].value !== value) patch[key] = key === 'kidsCount' ? Number(fields[key].value) : fields[key].value;
+        }
+        if (room.value !== roomId) {
+            patch.roomResourceId = room.value;
+            patch.room = room.selectedOptions[0].text;
+        }
+        if (customerId !== saved.customerId) patch.customerId = customerId;
+        return patch;
+    };
+    // The booking was saved in another window, or by our own attempt whose answer was lost.
+    // The typed changes stay; everything else follows the saved booking. Returns what is new in it.
+    const followSaved = current => {
+        const mine = changes();
+        const news = [];
+        const names = { date: 'дата', time: 'початок', kidsCount: 'дітей', notes: 'примітка' };
+        const now = valuesOf(current);
+        for (const [key, value] of Object.entries(now)) {
+            if (value === original[key]) continue;
+            const text = key === 'date' ? dayText(value) : value || 'порожньо';
+            news.push(names[key] + ': ' + (text.length > 200 ? text.slice(0, 200) + '…' : text));
+            if (!Object.hasOwn(mine, key)) fields[key].value = value;
+        }
+        const currentRoom = roomIdOf(current);
+        if (currentRoom !== roomId) {
+            news.push('кімната: ' + current.room);
+            if (!Array.from(room.options).some(option => option.value === currentRoom)) room.add(new Option(current.room, currentRoom));
+            if (!mine.roomResourceId) room.value = currentRoom;
+        }
+        if (current.customerId !== saved.customerId) {
+            news.push('клієнт');
+            savedClient = current.customerId ? 'Клієнт № ' + current.customerId : 'Клієнта не вибрано';
+            if (!mine.customerId) customerId = current.customerId;
+        }
+        saved = current;
+        original = now;
+        roomId = currentRoom;
+        days.add(now.date);
+        showTerms();
+        loadSavedClient();
+        return news;
+    };
+    // Unsaved changes are dropped only by a second, deliberate press.
+    const close = event => {
+        const stay = pending || (!leaving && Object.keys(changes()).length > 0);
+        if (stay) event?.preventDefault();
+        else if (!event) modal.close();
+        if (!stay || pending) return;
+        leaving = true;
+        issue('Є незбережені зміни. Щоб закрити без збереження, натисніть «Скасувати» ще раз.');
+    };
+    form.addEventListener('input', () => { leaving = false; });
+    el('[data-close]').onclick = () => close();
+    modal.oncancel = close;
+    const warnBeforeUnload = event => {
+        if (!Object.keys(changes()).length) return;
+        event.preventDefault();
+        event.returnValue = '';
+    };
+    const leaveContext = () => { if (modal.open && !sameBusiness()) modal.close(); };
+    window.addEventListener('app:user-changed', leaveContext);
+    window.addEventListener('crmBusinessContextChanged', leaveContext);
+    window.addEventListener('beforeunload', warnBeforeUnload);
+    modal.onclose = () => {
+        window.removeEventListener('beforeunload', warnBeforeUnload);
+        window.removeEventListener('app:user-changed', leaveContext);
+        window.removeEventListener('crmBusinessContextChanged', leaveContext);
+        clearTimeout(timer);
+        modal.remove();
+    };
+    el('[data-program]').onclick = async () => {
+        if (pending || !sameBusiness()) return;
+        if (Object.keys(changes()).length || fields.customer.value) return issue('Спочатку збережіть зміни або скасуйте їх.');
+        modal.close();
+        if (isRoomFirstTimelineView()) {
+            showNotification('Перемикаю у «Свята», бо програму обирають там.', 'info');
+            await window.TimelineView?.set?.('animators');
+        }
+        await editBooking(booking.id, { ...options, graduationProgramReplacement: true });
+    };
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if (pending) return;
+        if (!sameBusiness()) return issue('Змінився бізнес. Відкрийте бронювання ще раз.');
+        if (fields.customer.value.trim()) return issue('Виберіть клієнта зі списку або очистіть пошук.');
+        const patch = changes();
+        if (!Object.keys(patch).length) {
+            modal.close();
+            showNotification('Змін немає', 'info');
+            return;
+        }
+        if (!saved.updatedAtVersion && !saved.updatedAt) return issue('Немає версії запису. Оновіть бронювання.');
+        const payload = { graduationEdit: patch, updatedAtVersion: saved.updatedAtVersion, updatedAt: saved.updatedAt };
+        if (patch.date) days.add(patch.date);
+        pending = true;
+        issue('Збереження…');
+        const enabled = Array.from(fields).filter(f => !f.disabled);
+        enabled.forEach(f => { f.disabled = true; });
+        try {
+            const result = banquet
+                ? await apiUpdateBooking(booking.id, payload, `/banquets/${encodeURIComponent(banquet.groupId)}/graduations/${encodeURIComponent(booking.id)}`)
+                : await apiUpdateBooking(booking.id, payload);
+            if (!result?.success) {
+                if (result?.conflict && result.currentData) {
+                    const news = followSaved(result.currentData);
+                    if (Object.keys(changes()).length) {
+                        issue((news.length ? 'Поки ви редагували, бронювання змінили: ' + news.join('; ') + '.' : 'Поки ви редагували, бронювання змінили в іншому місці.')
+                            + ' Ваші зміни залишились у формі. Перевірте й збережіть ще раз.');
+                        return;
+                    }
+                    // Everything that was asked for is already there.
+                } else if (result?.offline || result?.status >= 500) {
+                    issue('Немає підтвердження від сервера. Натисніть «Зберегти» ще раз: двічі зміни не запишуться. Чернетка залишилась у формі.');
+                    return;
+                } else {
+                    issue((result?.error || 'Не вдалося зберегти. Перевірте актуальні дані.') + ' Чернетка залишилась у формі.');
+                    return;
+                }
+            }
+            modal.close();
+            if (banquet) invalidateBookingBanquetPreviewFreshness({ bookingIds: banquet.allBookingIds, groupId: banquet.groupId });
+            days.forEach(day => invalidateBookingTimelineDateCache(day, { lines: false }));
+            showNotification(patch.date ? 'Випускний перенесено на ' + dayText(patch.date) : 'Випускний збережено', 'success');
+            await renderTimeline();
+        } catch {
+            if (modal.open) issue('Немає підтвердження від сервера. Натисніть «Зберегти» ще раз: двічі зміни не запишуться. Чернетка залишилась у формі.');
+        } finally {
+            pending = false;
+            enabled.forEach(f => { f.disabled = false; });
+            if (modal.open) el('button[type=submit]').focus();
+        }
+    };
+    closeAllModals();
+    document.body.append(modal);
+    modal.showModal();
+    loadSavedClient();
+    try {
+        const rooms = await apiGetTimelineResources('room', { includeInactive: false });
+        if (!modal.open || !sameBusiness()) return false;
+        for (const item of rooms || []) {
+            const opt = bookingRoomResourceOptionData(item);
+            if (opt && !opt.disabled && opt.resourceId && opt.resourceId !== roomId) room.add(new Option(opt.text, opt.resourceId));
+        }
+    } catch {
+        issue('Не вдалося завантажити перелік кімнат.');
+    }
+    return true;
 }
 
 // ==========================================
@@ -19904,7 +21062,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 kidsCount: booking.kidsCount || null,
                 groupName: recurringLegacyGroupNameForBooking(booking),
                 notes: recurringLegacyNotesForBooking(booking),
-                extraData: recurringExtraDataForBooking(booking)
+                extraData: recurringExtraDataForBooking(booking),
+                sumsFromBookingId: booking.id
             };
 
             try {

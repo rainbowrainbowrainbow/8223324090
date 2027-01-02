@@ -1,4 +1,6 @@
 'use strict';
+
+// Covers the bot switched on: the runner starts the server with TELEGRAM_WORK=on.
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { randomUUID, randomInt } = require('node:crypto');
@@ -1265,6 +1267,7 @@ test('actual profile browser reconnects Telegram with password and explicit acco
             localStorage.setItem('pzp_dark_mode','false');
         },session.data);
         await context.route('https://**/*',route=>route.abort());
+        await context.addInitScript(() => { window.TELEGRAM_WORK_ENABLED = true; });
         const page=await context.newPage();
         const errors=[];page.on('pageerror',error=>errors.push(error.message));
         await page.goto(BASE_URL+'/profile?tab=settings');
@@ -1328,4 +1331,29 @@ check('owner directory paginates more than 200 authorized confirmed participants
     for (const cursor of ['-1','abc','2147483648']) {
         assert.equal((await bot('/owners?businessContext=event_genix&cursor='+cursor,undefined,peerTelegram)).status,400);
     }
+});
+
+check('the delivery pause preserves the queue even when the bot is switched on again', async () => {
+    const { createTelegramCrmNotifications } = require('../../services/telegramCrmNotifications');
+    const { emitTaskCreatedNotificationOutboxEvent } = require('../../services/notificationOutbox');
+    const { rows: [task] } = await pool.query(`INSERT INTO tasks(title,status,owner_user_id,assigned_to,created_by,date,business_context)
+        VALUES('Disposable switched-off task','todo',$1,$2,$2,CURRENT_DATE,'event_genix') RETURNING *`, [peer.id, peer.username]);
+    const state = async () => (await pool.query('SELECT status, reason FROM telegram_crm_delivery_outbox WHERE task_id=$1', [task.id])).rows;
+    assert.deepEqual(await state(), [{ status: 'pending', reason: null }]);
+    const snapshot = async () => (await pool.query('SELECT * FROM telegram_crm_delivery_outbox ORDER BY id')).rows;
+    const before = await snapshot();
+    const switchValue = process.env.TELEGRAM_WORK;
+    try {
+        for (const mode of ['off', 'off', 'on']) {
+            process.env.TELEGRAM_WORK = mode;
+            const notifications = createTelegramCrmNotifications({ pool, identity: {} });
+            assert.deepEqual(await notifications.claim(randomUUID(), true, true), { event: null });
+            assert.deepEqual(await state(), [{ status: 'pending', reason: null }]);
+            assert.deepEqual(await snapshot(), before);
+        }
+        delete process.env.TELEGRAM_WORK;
+        const result = await emitTaskCreatedNotificationOutboxEvent(task, { pool, hermesOutboxEnabled: true });
+        assert.equal(result.reason, 'telegram_off');
+    } finally { process.env.TELEGRAM_WORK = switchValue; }
+    assert.equal((await pool.query('SELECT 1 FROM notification_outbox WHERE task_id=$1', [task.id])).rowCount, 0);
 });

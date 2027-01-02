@@ -5,6 +5,7 @@
  * Modes: instant (default), 5min, 15min, 1hour
  */
 const { pool } = require('../db');
+const { telegramQueueEpoch, isTelegramWorkOn } = require('./telegramWork');
 const { DEFAULT_BUSINESS_CONTEXT, sendsStandardNotices } = require('./outgoingCompany');
 const { sendTelegramMessage, getConfiguredChatId } = require('./telegram');
 const { createLogger } = require('../utils/logger');
@@ -40,7 +41,7 @@ async function getDigestMode() {
  */
 async function queueNotification(text, bookingId, notificationType, company) {
     // The digest goes to the common group of Park.
-    if (!sendsStandardNotices(company)) return null;
+    if (!isTelegramWorkOn() || !sendsStandardNotices(company)) return null;
     const mode = await getDigestMode();
 
     if (mode === 'instant') {
@@ -91,16 +92,25 @@ function ensureFlushTimer(mode) {
  * Flush all pending notifications as a single grouped message
  */
 async function flushDigest() {
+    const epoch = telegramQueueEpoch();
+    if (!epoch) return 0;
     const chatId = await getConfiguredChatId();
     if (!chatId) return 0;
 
-    // Get unsent notifications
+    // Claim once. A process that vanishes after a send leaves an ambiguous
+    // dispatch, never a fresh unsent batch for a later tick.
+    const dispatch = require('node:crypto').randomUUID();
     const result = await pool.query(
-        `SELECT id, text, notification_type, created_at
-         FROM notification_queue
-         WHERE sent_at IS NULL
-         ORDER BY created_at ASC
-         LIMIT 50`
+        `WITH due AS (
+            SELECT id FROM notification_queue
+            WHERE sent_at IS NULL AND dispatch_id IS NULL AND chat_id=$1
+              AND queue_company=$2 AND queue_epoch=$3 AND telegram_queue_open(queue_company,queue_epoch)
+            ORDER BY created_at,id LIMIT 50 FOR UPDATE SKIP LOCKED
+        )
+        UPDATE notification_queue q SET dispatch_id=$4 FROM due
+        WHERE q.id=due.id AND q.dispatch_id IS NULL
+        RETURNING q.id,q.text,q.notification_type,q.created_at`,
+        [chatId, DEFAULT_BUSINESS_CONTEXT, epoch, dispatch]
     );
 
     if (result.rows.length === 0) return 0;
@@ -148,13 +158,15 @@ async function flushDigest() {
     }
 
     // Send grouped message
-    await sendTelegramMessage(chatId, digestText, { company: DEFAULT_BUSINESS_CONTEXT });
+    if (telegramQueueEpoch() !== epoch) return 0;
+    const sent = await sendTelegramMessage(chatId, digestText, { company: DEFAULT_BUSINESS_CONTEXT, retries: 1, queueEpoch: epoch });
+    if (!sent?.ok) return 0;
 
     // Mark as sent
     const ids = result.rows.map(r => r.id);
     await pool.query(
-        `UPDATE notification_queue SET sent_at = NOW(), batch_id = $1 WHERE id = ANY($2)`,
-        [batchId, ids]
+        `UPDATE notification_queue SET sent_at = NOW(), batch_id = $1 WHERE id = ANY($2) AND dispatch_id=$3 AND sent_at IS NULL`,
+        [batchId, ids, dispatch]
     );
 
     log.info(`Digest sent: ${count} notifications in batch ${batchId}`);

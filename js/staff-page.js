@@ -850,6 +850,20 @@ function scheduleEntryTitle(emp, date, entry, shiftStart, shiftEnd, dayEntry = n
     return parts.join('\n');
 }
 
+function renderScheduleShiftSource(typical = false) {
+    const label = typical ? 'Типова' : 'Призначена';
+    const shortLabel = typical ? 'Тип.' : 'Пр.';
+    return `<span class="sch-shift-source ${typical ? 'is-typical' : 'is-assigned'}" aria-hidden="true"><span class="sch-shift-source-full">${label}</span><span class="sch-shift-source-short">${shortLabel}</span></span>`;
+}
+
+function renderScheduleTypicalPlan(plan, compact, hint) {
+    const [start, end] = scheduleCompactTimePair(plan.startTime, plan.endTime);
+    const time = compact
+        ? `<span class="sch-month-summary"><span class="sch-month-time">${escapeHtml(start)}</span><span class="sch-month-time">${escapeHtml(end)}</span></span>`
+        : `<span class="sch-time">${escapeHtml(scheduleShortTimeRange(plan.startTime, plan.endTime))}</span>`;
+    return `<span class="sch-label sch-typical-plan" title="${escapeHtml(hint)}">${time}${renderScheduleShiftSource(true)}</span>`;
+}
+
 function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, attendanceDetails = {}, healthIssues = [], substitutionLabels = [], overnightCarry = null, dayEntry = null, typicalHint = '') {
     const employeeName = String(emp.display_name || emp.name || '').trim() || 'Співробітник';
     const statusLabel = status === 'unset'
@@ -861,6 +875,7 @@ function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, a
         `статус ${statusLabel}`
     ];
     if (typicalHint) parts.push(typicalHint);
+    else if (entry && (status === 'working' || status === 'remote')) parts.push('Призначена зміна');
     if (overnightCarry) parts.push(overnightCarry.label);
     const segments = scheduleEntrySegmentsForUi(entry, entry?.profession_key || emp.role_type);
     if (segments.length) {
@@ -3670,12 +3685,13 @@ function closeScheduleToolbarPopovers(except = null, options = {}) {
 // instead of losing its right edge. Phone bottom sheets keep their full width.
 function keepScheduleDropdownOffDayTab(panel) {
     panel.style.translate = '';
-    const tab = document.querySelector('.crm-day-panel__tab')?.getBoundingClientRect();
-    if (!tab?.width || getComputedStyle(panel).position === 'fixed') return;
+    if (getComputedStyle(panel).position === 'fixed') return;
     const box = panel.getBoundingClientRect();
-    if (box.right > tab.left && box.top < tab.bottom && box.bottom > tab.top) {
-        panel.style.translate = `${Math.floor(tab.left - box.right - 8)}px`;
-    }
+    const edges = ['.crm-day-panel__tab', '.crm-side-tab']
+        .map(selector => document.querySelector(selector)?.getBoundingClientRect())
+        .filter(tab => tab?.width && box.right > tab.left && box.top < tab.bottom && box.bottom > tab.top)
+        .map(tab => tab.left);
+    if (edges.length) panel.style.translate = `${Math.floor(Math.min(...edges) - box.right - 8)}px`;
 }
 
 function setScheduleToolbarPopover(trigger, open, options = {}) {
@@ -4283,11 +4299,12 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
                 typicalHint = `Враховано для готовності графіка · ${typicalPlan.startTime}–${typicalPlan.endTime}`;
             }
             primaryContent = overnightCarry ? '' : typicalPlan
-                ? `<span class="sch-label sch-typical-plan" title="${escapeHtml(typicalHint)}"><span class="sch-time">${escapeHtml(scheduleShortTimeRange(typicalPlan.startTime, typicalPlan.endTime))}</span> <span class="sch-typical-tag">типова</span></span>`
+                ? renderScheduleTypicalPlan(typicalPlan, isScheduleCompactMonth(dates.length), typicalHint)
                 : `<span class="sch-label sch-unset"><span class="sch-icon">${icon}</span></span>`;
         } else {
             primaryContent = `<span class="sch-label"><span class="sch-icon">${icon}</span> ${STAFF_SCHEDULE_STATUS_LABELS[status] || status}</span>`;
         }
+        const assignedShift = entry && (status === 'working' || status === 'remote');
         const carryContent = overnightCarry
             ? `<span class="sch-overnight-carry" title="${escapeHtml(`Нічна зміна з попереднього дня триває до ${overnightCarry.end}`)}"><span class="sch-carry-word">нічна </span><span class="sch-carry-to">до </span>${escapeHtml(overnightCarry.end)}</span>`
             : '';
@@ -4300,11 +4317,11 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         const substitutionContent = substitutionLabels.map(label => `<span class="sch-substitution-label">${escapeHtml(label)}</span>`).join('');
         const attendanceIndicator = renderScheduleAttendanceIndicator(emp.id, ds, entry);
         // Line priority when space is short: time, attendance fact, role, then note/replacement (CSS clamps the rest).
-        const cellContent = `${carryContent}<span class="sch-cell-main">${primaryContent}</span>${attendanceIndicator ? `<span class="sch-cell-attendance">${attendanceIndicator}</span>` : ''}${window.ScheduleWishes?.markHtml(StaffState.wishes, emp.id, ds) || ''}${metaContent.length ? `<span class="sch-cell-meta">${metaContent.join('')}</span>` : ''}${substitutionContent}`;
+        const cellContent = `${carryContent}<span class="sch-cell-main">${primaryContent}${assignedShift ? renderScheduleShiftSource() : ''}</span>${attendanceIndicator ? `<span class="sch-cell-attendance">${attendanceIndicator}</span>` : ''}${window.ScheduleWishes?.markHtml(StaffState.wishes, emp.id, ds) || ''}${metaContent.length ? `<span class="sch-cell-meta">${metaContent.join('')}</span>` : ''}${substitutionContent}`;
 
         const cellTitle = [
             scheduleEntryTitle(emp, ds, entry, shiftStart, shiftEnd, dayEntry),
-            typicalHint,
+            typicalHint ? `Типова зміна · ${typicalHint}` : assignedShift ? 'Призначена зміна' : '',
             overnightCarry ? `Нічна зміна: ${overnightCarry.label}` : '',
             window.ScheduleWishes?.asks(StaffState.wishes, emp.id, ds) ? 'Просить вільний день' : '',
             attendanceDetails.tooltip || '',
@@ -6177,7 +6194,7 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             const plan = document.createElement('span');
             plan.className = 'schedule-day-person-plan';
             plan.textContent = [professionLabel(segment.professionKey || staff.role_type) || '',
-                'план ' + segments.map(scheduleSegmentShortLabel).join(', '),
+                'Призначена · ' + segments.map(scheduleSegmentShortLabel).join(', '),
                 window.ScheduleWishes?.asks(StaffState.wishes, staff.id, date) && window.ScheduleWishes.MARK,
                 readOnly && ['team', 'profession'].includes(StaffState.scheduleScope) && 'Поза зоною редагування'].filter(Boolean).join(' · ');
             main.append(name, plan);
@@ -6224,7 +6241,8 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
 }
 
 const SCHEDULE_LEGEND_ITEMS = [
-    { sample: '<span class="sch-time">11–20</span> <span class="sch-profession">Аніматор</span>', text: 'План зміни: час і професія' },
+    { sample: '<span class="sch-time">11–20</span> <span class="sch-profession">Аніматор</span>', text: 'Призначена (Пр.): окремий запис із часом і професією' },
+    { sample: '<span class="sch-time">11–20</span> <span>Типова</span>', text: 'Типова (Тип.): години з типового плану, враховані для готовності графіка' },
     { sample: '<span class="sch-segment-gap">пауза 14–16</span>', text: 'Два блоки за день: між ними пауза' },
     { sample: '<span class="sch-time">22–06</span> <span class="sch-next-day">до пн</span>', text: 'Нічна зміна закінчується наступного дня' },
     { sample: '<span class="sch-overnight-carry">нічна до 06:00</span>', text: 'Ранок після нічної зміни: людина ще на зміні' },
@@ -10472,7 +10490,7 @@ function goToday() {
 // ==========================================
 
 // ==========================================
-// MARKER MODE (owner request A-46, variant M1)
+// Schedule marker mode.
 // Pick a marker, tap a cell: it saves at once through POST /api/staff/schedule/bulk.
 // «Скасувати» restores the previous plan; protected cells refuse.
 // ==========================================

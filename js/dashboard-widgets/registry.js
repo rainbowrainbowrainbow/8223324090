@@ -207,13 +207,15 @@
         if (!type || typeof render !== 'function') return;
         const source = meta.source && typeof meta.source.path === 'function' ? Object.freeze({
             path: meta.source.path,
+            business: meta.source.business || '',
             parse: typeof meta.source.parse === 'function' ? meta.source.parse : (json => json?.data || {})
         }) : null;
         renderers.set(type, { render, title: meta.title || '', family: meta.family || '', source });
     }
 
     // A widget may read an existing API as is instead of /api/dashboard/widgets/:type:
-    // source.path() returns the API path, source.parse(json) maps the raw answer to the widget payload.
+    // source.path() returns the API path, source.parse(json) maps the raw answer to the widget payload,
+    // source.business names the only business this address knows.
     function source(type) {
         return renderers.get(type)?.source || null;
     }
@@ -258,7 +260,7 @@
 
     function formatCurrency(amount) {
         if (amount == null || !Number.isFinite(Number(amount))) return '—';
-        return new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(Number(amount));
+        return new Intl.NumberFormat('uk-UA', { minimumFractionDigits: Number.isInteger(Number(amount)) ? 0 : 2, maximumFractionDigits: 2 }).format(Number(amount));
     }
 
     function formatUkrainianCount(count, forms) {

@@ -94,6 +94,32 @@ describe('built-in chat media catalog', () => {
         assert.deepEqual(cells, new Set(Object.values(data.categories).flat()));
     });
 
+    it('keeps mapped emoji inside their six-column sprite cells', async () => {
+        const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'chat-page.js'), 'utf8');
+        const { sheets, cells } = vm.runInNewContext(source.slice(source.indexOf('var EMOJI_SHEETS ='),
+            source.indexOf('function _loadEmojiSheet')) + '({ sheets: EMOJI_SHEETS, cells: _emojiCells })');
+        const sharp = require('sharp');
+        for (const [sheet, [hash, symbols]] of sheets.entries()) {
+            const { data, info } = await sharp(path.join(MEDIA_ROOT, 'emoji', hash + '.webp'))
+                .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+            const size = info.height;
+            assert.equal(info.width, size * 6, hash);
+            const used = new Set();
+            for (const symbol of symbols.split(' ')) {
+                const cell = cells.get(symbol.replace(/\uFE0F/g, ''));
+                assert.equal(cell.sheet, sheet, symbol);
+                assert.ok(Number.isInteger(cell.x) && cell.x >= 0 && cell.x < 6 && !used.has(cell.x), symbol);
+                used.add(cell.x);
+                const alpha = (x, y) => data[(y * info.width + cell.x * size + x) * 4 + 3];
+                for (let i = 0; i < size; i++) {
+                    // Ignore faint compression noise. A clipped neighbour or opaque bar must fail.
+                    assert.ok(Math.max(alpha(0, i), alpha(size - 1, i), alpha(i, 0), alpha(i, size - 1)) < 128,
+                        hash + ' ' + symbol + ' touches the cell edge');
+                }
+            }
+        }
+    });
+
     it('maps ids to the catalog paths deterministically', () => {
         for (const item of [...catalog.stickers, ...catalog.gifs]) {
             const paths = picker.pathsFor(item.id);

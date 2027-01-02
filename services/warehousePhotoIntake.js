@@ -35,7 +35,7 @@ const MANUAL_REVIEW_STATUSES = new Set(['needs_review', 'draft', 'failed']);
 const CLOSED_STATUSES = new Set(['confirmed', 'cancelled']);
 
 const VALID_CATEGORIES = ['consumable', 'craft', 'props', 'food', 'decor', 'prizes', 'office', 'tech', 'pinata'];
-const VALID_UNITS = ['шт', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'];
+const VALID_UNITS = ['шт', 'пара', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'];
 
 const CATEGORY_KEYWORDS = [
     ['food', ['їжа', 'food', 'napkin', 'pizza', 'cake', 'snack', 'drink', 'вода', 'сік', 'цукор']],

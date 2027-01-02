@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require('node:util');
 const BOOKING_PACKAGE_SCHEMA_VERSION = 3;
 const SERVICE_EVENT_TYPES = new Set(['food_service', 'cake', 'drinks', 'room_setup', 'custom']);
 const SERVICE_EVENT_STATUSES = new Set(['planned', 'done', 'skipped']);
@@ -5,9 +6,11 @@ const BANQUET_ENTRY_PRICE_RULE_CODES = Object.freeze({
     weekday: 'banquet_entry_weekday_child',
     weekend: 'banquet_entry_weekend_child'
 });
-const { buildBanquetPreorderStatus, loadBanquetPreorderRuleContract } = require('./banquetPreorderRules');
+const { buildBanquetPreorderStatus, isBanquetPreorderApplicable, loadBanquetPreorderRuleContract } = require('./banquetPreorderRules');
 const { hasBanquetMenuWorkflowInput, normalizeBanquetMenuWorkflow } = require('./banquetMenuWorkflow');
 const { buildMenuMinimumAdjustment, calculateBanquetMenuFinancials } = require('./banquetMenuFinalization');
+const { assertMenuPortions, assertWholeMenuTotal } = require('./menuPortions');
+const { agreedEntryPrice } = require('../js/booking-form-parts');
 const BANQUET_ENTRY_PRICE_RULE_CODE_LIST = Object.freeze(Object.values(BANQUET_ENTRY_PRICE_RULE_CODES));
 const BANQUET_ENTRY_SOURCE = 'banquet_entry_price_rules';
 const LEGACY_ENTRY_WARNING_CODES = new Set([
@@ -354,7 +357,8 @@ function buildBanquetEntryCharge(booking = {}, options = {}) {
     const ruleCode = BANQUET_ENTRY_PRICE_RULE_CODES[dateType];
     const rules = normalizeRuleMap(options.priceRules);
     const rule = rules.get(ruleCode);
-    const unitPrice = numericRuleValue(rule);
+    // A saved kitchen keeps the entry price for which it was booked.
+    const unitPrice = agreedEntryPrice(options.previousBooking, dateType) ?? numericRuleValue(rule);
     if (unitPrice === null) {
         warnings.push({
             code: 'entry_price_rule_missing',
@@ -544,6 +548,27 @@ function hasBookingPackageInput(booking = {}) {
         || Boolean(extra.bookingPackage || extra.booking_package || extra.menuPositions || extra.serviceEvents);
 }
 
+// An entry charge is kept as it is only when it is the saved one, and with its saved sum. Any other came with the
+// request, and the server counts the entry by itself: a party keeps the price that is saved here.
+function savedEntry(charge, { previousBooking, sourceBooking, primaryBooking } = {}) {
+    if (!charge) return null;
+    for (const row of [previousBooking, sourceBooking, primaryBooking]) {
+        const extra = extraDataObjectOf(row || {});
+        const saved = extra.bookingPackage || extra.booking_package || {};
+        const entryCharge = saved.entryCharge || saved.entry_charge;
+        if (isDeepStrictEqual(entryCharge, charge)) {
+            return { entryCharge, entrySubtotal: toMoney(saved.entrySubtotal ?? saved.entry_subtotal ?? charge.subtotal ?? 0) };
+        }
+    }
+    return null;
+}
+
+function requestedEntryCharge(booking) {
+    const extra = extraDataObjectOf(booking);
+    const requested = extra.bookingPackage || extra.booking_package || {};
+    return requested.entryCharge || requested.entry_charge || null;
+}
+
 function buildBookingPackage(booking = {}, options = {}) {
     const extra = booking.extraData || booking.extra_data || {};
     const previousPackage = extra.bookingPackage || extra.booking_package || {};
@@ -606,15 +631,12 @@ function buildBookingPackage(booking = {}, options = {}) {
         };
         throw error;
     }
+    const keptEntry = options.forceLegacyEntryReprice === true ? null : savedEntry(previousEntryCharge, options);
     const entryResult = hasTicketSnapshot
         ? { entryCharge: null, entrySubtotal: 0, warnings: [] }
         : (
-            previousEntryCharge && options.forceLegacyEntryReprice !== true
-                ? {
-                    entryCharge: previousEntryCharge,
-                    entrySubtotal: previousEntrySubtotal,
-                    warnings: []
-                }
+            keptEntry
+                ? { ...keptEntry, warnings: [] }
                 : (
                     Object.prototype.hasOwnProperty.call(options, 'priceRules')
                         ? buildBanquetEntryCharge(booking, {
@@ -697,7 +719,7 @@ function buildBookingPackage(booking = {}, options = {}) {
     const banquetPreorderStatus = buildBanquetPreorderStatus({
         booking,
         bookingPackage: result,
-        deposit: booking.banquetDeposit || booking.banquet_deposit || booking.deposit || null,
+        deposit: options.deposit || depositInRequest(booking),
         ruleContract: banquetPreorderRuleContract
     });
     if (banquetPreorderStatus.applies) {
@@ -753,6 +775,10 @@ function buildBookingPackage(booking = {}, options = {}) {
             || previousPackage.ticket_pricing_date
             || booking.date
         );
+        // The day whose tariffs were agreed: it stays when the party moves to another day.
+        result.ticketTariffDate = normalizeDateOnly(
+            ticketQuote?.tariffDate || previousPackage.ticketTariffDate || result.ticketPricingDate
+        );
         result.ticketPricedAt = cleanText(
             ticketQuote?.pricedAt
             || ticketQuote?.priced_at
@@ -777,6 +803,7 @@ function applyBookingPackage(booking = {}, options = {}) {
     if (!hasBookingPackageInput(booking)) return booking;
     const extra = booking.extraData && typeof booking.extraData === 'object' ? { ...booking.extraData } : {};
     const bookingPackage = buildBookingPackage({ ...booking, extraData: extra }, options);
+    assertWholeMenuTotal(bookingPackage.finalTotal, bookingPackage.menuPositions);
     booking.extraData = {
         ...extra,
         bookingPackage
@@ -797,9 +824,26 @@ async function loadBanquetEntryPriceRules(queryable) {
     return result.rows || [];
 }
 
-async function applyBookingPackageEntryCharge(queryable, booking = {}, options = {}) {
+function savedMenuPositions(row) {
+    return row ? normalizeMenuPositions(extractIncomingPositions({ extraData: extraDataObjectOf(row) })) : [];
+}
+
+const depositInRequest = booking => booking.banquetDeposit || booking.banquet_deposit || booking.deposit || null;
+
+/** `savedDeposit`: gives the deposit that counts for a booking that is there already. */
+async function applyBookingPackageEntryCharge(queryable, booking = {}, { savedDeposit, ...options } = {}) {
     if (!hasBookingPackageInput(booking)) return booking;
-    if (options.preserveNoTicketPackage === true) {
+    const menuPositions = normalizeMenuPositions(extractIncomingPositions(booking));
+    if (savedDeposit && isBanquetPreorderApplicable(booking, { menuPositions })) {
+        options.deposit = await savedDeposit(depositInRequest(booking));
+    }
+    await assertMenuPortions(queryable, {
+        positions: menuPositions,
+        savedPositions: [options.previousBooking, options.sourceBooking, options.primaryBooking].flatMap(savedMenuPositions),
+        businessContext: options.businessContext
+    });
+    const requestedEntry = requestedEntryCharge(booking);
+    if (options.preserveNoTicketPackage === true && (!requestedEntry || savedEntry(requestedEntry, options))) {
         return applyBookingPackage(booking, options);
     }
     const banquetPreorderRuleContract = options.banquetPreorderRuleContract
@@ -880,6 +924,7 @@ module.exports = {
     BANQUET_ENTRY_SOURCE,
     normalizeMenuPosition,
     normalizeMenuPositions,
+    savedMenuPositions,
     extractIncomingPositions,
     menuPositionsSubtotal,
     banquetEntryDateType,

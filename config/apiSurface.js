@@ -15,6 +15,13 @@ const GENERIC_API_ROUTE_MOUNTS = [
 
 const NESTED_API_ROUTE_MOUNTS = [
     {
+        mount: '/api/dashboard/pages',
+        routeFile: 'routes/dashboard-pages.js',
+        parentRouteFile: 'routes/dashboard.js',
+        owner: 'dashboard',
+        reason: 'The pages of «Пазл» inherit sign-in and the dashboard module; each account reads and saves only its own set in the open business.'
+    },
+    {
         mount: '/api/customers/birthday-calls',
         routeFile: 'routes/birthday-calls.js',
         parentRouteFile: 'routes/customers.js',
@@ -48,6 +55,20 @@ const NESTED_API_ROUTE_MOUNTS = [
         parentRouteFile: 'routes/finance.js',
         owner: 'finance-costing',
         reason: 'Versioned service costing inherits the existing finance role and action guards.'
+    },
+    {
+        mount: '/api/procurement/needs',
+        routeFile: 'routes/procurement-needs.js',
+        parentRouteFile: 'routes/procurement.js',
+        owner: 'procurement-needs',
+        reason: 'Needs and the comparison of offers inherit the company, the purchase capability and the hiding of sums from purchases.'
+    },
+    {
+        mount: '/api/procurement/orders',
+        routeFile: 'routes/procurement-orders.js',
+        parentRouteFile: 'routes/procurement.js',
+        owner: 'procurement-orders',
+        reason: 'The approval and the order of a purchase inherit the purchase guards; a decision also needs warehouse.procurement.approve.'
     },
     {
         mount: '/api/hermes',

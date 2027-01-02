@@ -233,6 +233,10 @@ async function runStartup({ flagValue, appUrl, omniMode = 'owner-false' } = {}) 
                 return makeModule(moduleName, {
                     checkDailyCards: record('checkDailyCards'),
                 }, calls);
+            case './services/agentWork/dispatcher':
+                return makeModule(moduleName, {
+                    checkAgentWork: record('checkAgentWork'),
+                }, calls);
             case './services/chatMentionLadder':
                 return makeModule(moduleName, {
                     checkChatMentionLadder: record('checkChatMentionLadder'),
@@ -284,6 +288,7 @@ async function runStartup({ flagValue, appUrl, omniMode = 'owner-false' } = {}) 
         'ensureWebhook',
         'ensureReportBotWebhook',
         'processRetryQueue',
+        'closeWaitingDeliveries',
         'checkAutoDigest',
         'checkAutoReminder',
         'checkAutoBackup',
@@ -355,6 +360,7 @@ async function runStartup({ flagValue, appUrl, omniMode = 'owner-false' } = {}) 
         frontlinePilotTarget: null,
         BACKUP_RECOVERY_MODE: false,
         BACKUP_OUTBOUND_HOLD: false,
+        isTelegramWorkOn: () => false,
         PARK_PROFILE_MODULES: require('../services/parkProfileModules').PARK_PROFILE_MODULES,
         SKIP_TELEGRAM_BOT_STARTUP_CONFIG: evaluateSkipFlag(env),
         HERMES_JOB_RESULT_JSON_LIMIT: '1mb',

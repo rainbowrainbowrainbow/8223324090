@@ -21,6 +21,10 @@
  *
  * Hidden on /dashboard. Never shown together with the timeline #bookingPanel: while that panel is open,
  * the tab is hidden and an open drawer closes.
+ *
+ * On a computer or a tablet of a person who has the chat the same drawer is the right column with two tabs,
+ * «Чат» and «Мої віджети» (js/crm-side-chat.js, docs/specs/chat-side.md). There it can stand beside the page
+ * and beside the booking panel; without the chat everything above holds.
  */
 (function initCrmDayPanelModule(global) {
     'use strict';
@@ -61,6 +65,11 @@
         { path: 'js/lead-dictionary.js', ready: () => Boolean(global.LeadDictionary) }
     ]);
     const STYLES = Object.freeze(['css/crm-day-panel.css']);
+    // The chat beside the page: not loaded on a phone, there the chat is a page of its own.
+    const SIDE_CHAT_SCRIPT = 'js/crm-side-chat.js';
+    const SIDE_CHAT_STYLE = 'css/crm-side-chat.css';
+    const SIDE_CHAT_MEDIA = '(min-width: 769px)';
+    const CHAT_PATHS = Object.freeze(['/chat', '/chat-settings', '/omni']);
     // Only .dw-scoped CSS may load on other pages (dashboard-day.css is scoped under .dw).
     const WIDGET_STYLES = Object.freeze(['css/dashboard-widgets-primitives.css', 'css/dashboard-day.css']);
 
@@ -75,7 +84,12 @@
         draft: null,
         returnFocus: null,
         bookingObserver: null,
-        suppressed: false
+        suppressed: false,
+        // 'widgets' or 'chat'; the second one only while js/crm-side-chat.js allows it.
+        tab: 'widgets',
+        // Open before the booking panel took its place: comes back when that panel closes.
+        steppedAside: false,
+        sideMedia: null
     };
 
     // ── Small helpers ───────────────────────────────────────────────────────
@@ -114,9 +128,9 @@
     // composers (chat, omni) and the profile, which already holds «Мій день».
     const EXCLUDED_PATHS = Object.freeze(['/chat', '/chat-settings', '/omni', '/profile']);
 
-    function isExcludedPage() {
+    function isExcludedPage(paths = EXCLUDED_PATHS) {
         const path = String(global.location?.pathname || '').replace(/\/+$/, '').replace(/\.html$/, '');
-        return EXCLUDED_PATHS.includes(path);
+        return paths.includes(path);
     }
 
     function authToken() {
@@ -489,7 +503,7 @@
             return;
         }
         if (result.denied) {
-            body.innerHTML = DW.data.stateMarkup(type, 'denied', opts);
+            body.innerHTML = DW.data.stateMarkup(type, result.state || 'denied', opts);
         } else if (result.error) {
             body.innerHTML = DW.data.stateMarkup(type, 'error', opts);
         } else if (result.skipped) {
@@ -730,6 +744,53 @@
         if (typeof global.showNotification === 'function') global.showNotification(SAVE_ERROR, 'error');
     }
 
+    // ── The column with the chat (js/crm-side-chat.js) ──────────────────────
+
+    function sideChat() {
+        return global.CrmSideChat?.isAllowed?.() ? global.CrmSideChat : null;
+    }
+
+    // The widgets over the page behave as a dialog. A column beside the page and the chat do not:
+    // the person works in both places at once.
+    function isOverlayDialog() {
+        return state.tab === 'widgets' && !sideChat()?.canDock();
+    }
+
+    function setTab(tab) {
+        if (state.tab === tab) return;
+        if (state.open && state.tab === 'widgets') {
+            state.renderToken += 1;
+            saveDraftOnClose();
+        }
+        state.tab = tab;
+        if (state.open && tab === 'widgets') renderContent().catch(err => console.warn('[crm-day-panel] render failed', err));
+        global.CrmSideChat?.sync();
+    }
+
+    function attachSideChat() {
+        if (!state.mounted || !state.sideMedia?.matches || root()?.dataset.sideChat) return;
+        root().dataset.sideChat = 'loading';
+        ensureStylesheet(SIDE_CHAT_STYLE);
+        loadScript(SIDE_CHAT_SCRIPT).then(() => {
+            if (!state.mounted) return;
+            global.CrmSideChat.attach({
+                host: root(),
+                drawer: drawer(),
+                hasWidgets: !isDashboardPage(),
+                tab: () => state.tab,
+                setTab,
+                open: options => setOpen(true, options),
+                close: () => setOpen(false, { restoreFocus: false }),
+                isOpen: () => state.open,
+                isWanted: () => state.open || state.steppedAside,
+                sync: syncBookingPanel
+            });
+        }).catch(err => {
+            delete root()?.dataset.sideChat;
+            console.warn('[crm-day-panel] chat column is unavailable', err);
+        });
+    }
+
     // ── Open / close ────────────────────────────────────────────────────────
 
     function setOpen(open, options = {}) {
@@ -737,12 +798,17 @@
         const panel = drawer();
         const tab = tabButton();
         if (!host || !panel || !tab) return;
-        if (open && state.suppressed) return;
+        if (open && state.suppressed) {
+            // The next section opens it; here it returns when the booking panel closes.
+            if (options.focus === false && sideChat()) state.steppedAside = true;
+            return;
+        }
         if (open === state.open) {
             if (open) panel.focus();
             return;
         }
         state.open = open;
+        state.steppedAside = !open && options.stepAside === true;
         host.classList.toggle('is-open', open);
         tab.setAttribute('aria-expanded', open ? 'true' : 'false');
         panel.hidden = !open;
@@ -752,8 +818,8 @@
             state.returnFocus = options.returnFocus || doc.activeElement;
             doc.addEventListener('keydown', onKeydown, true);
             doc.addEventListener('pointerdown', onOutsidePointer, true);
-            panel.focus();
-            renderContent().catch(err => console.warn('[crm-day-panel] render failed', err));
+            if (options.focus !== false) panel.focus();
+            if (state.tab === 'widgets') renderContent().catch(err => console.warn('[crm-day-panel] render failed', err));
         } else {
             state.renderToken += 1;
             saveDraftOnClose();
@@ -768,6 +834,7 @@
                 if (!usable || doc.activeElement !== target) tab.focus();
             }
         }
+        global.CrmSideChat?.sync();
     }
 
     function toggle() {
@@ -776,6 +843,7 @@
 
     function onKeydown(event) {
         if (!state.open) return;
+        if (!isOverlayDialog() && (event.key !== 'Escape' || !drawer()?.contains(event.target))) return;
         if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
@@ -802,7 +870,7 @@
     }
 
     function onOutsidePointer(event) {
-        if (!state.open) return;
+        if (!state.open || !isOverlayDialog()) return;
         const host = root();
         const target = event.target;
         if (!host || !target) return;
@@ -820,10 +888,17 @@
     }
 
     function syncBookingPanel() {
-        const suppressed = isBookingPanelOpen();
+        const bookingOpen = isBookingPanelOpen();
+        const beside = bookingOpen && Boolean(sideChat()?.fitsBeside(doc.getElementById('bookingPanel')));
+        const suppressed = bookingOpen && !beside;
+        const host = root();
         state.suppressed = suppressed;
-        root()?.classList.toggle('is-suppressed', suppressed);
-        if (suppressed && state.open) setOpen(false, { restoreFocus: false });
+        host?.classList.toggle('is-suppressed', suppressed);
+        host?.classList.toggle('is-beside-booking', beside);
+        if (beside) host.style.setProperty('--crm-side-tab-right', `${doc.getElementById('bookingPanel').offsetWidth}px`);
+        if (suppressed && state.open) setOpen(false, { restoreFocus: false, stepAside: Boolean(sideChat()) });
+        else if (!suppressed && state.steppedAside && sideChat()) setOpen(true, { focus: false });
+        else global.CrmSideChat?.sync();
     }
 
     function watchBookingPanel() {
@@ -831,6 +906,7 @@
         if (!panel || typeof global.MutationObserver !== 'function') return;
         state.bookingObserver = new global.MutationObserver(syncBookingPanel);
         state.bookingObserver.observe(panel, { attributes: true, attributeFilter: ['class', 'hidden'] });
+        global.addEventListener('resize', syncBookingPanel);
         syncBookingPanel();
     }
 
@@ -926,12 +1002,12 @@
     function onTasksUpdated(event) {
         if (event?.detail?.source === 'crm_day_panel') return;
         invalidateTaskWidgets();
-        if (state.open && !state.draft) renderContent().catch(() => {});
+        if (state.open && state.tab === 'widgets' && !state.draft) renderContent().catch(() => {});
     }
 
     function onContextChanged() {
         state.config = null;
-        if (state.open) renderContent().catch(() => {});
+        if (state.open && state.tab === 'widgets') renderContent().catch(() => {});
     }
 
     function onAuthCleared() {
@@ -963,19 +1039,25 @@
     }
 
     function init() {
-        return isExcludedPage() ? false : mount();
+        if (isDashboardPage() || isExcludedPage()) {
+            // No widgets here. The chat may still stand beside the page.
+            return isExcludedPage(CHAT_PATHS) || !global.matchMedia?.(SIDE_CHAT_MEDIA).matches ? false : mount({ tab: false });
+        }
+        return mount();
     }
 
     // The menu opens the panel on every page but the dashboard. Pages without the edge tab
     // (EXCLUDED_PATHS) get the drawer alone.
     function open(options = {}) {
+        if (isDashboardPage()) return false;
         if (!state.mounted) mount({ tab: false });
+        setTab('widgets');
         setOpen(true, { returnFocus: options?.returnFocus || null });
         return state.open;
     }
 
     function mount({ tab = true } = {}) {
-        if (state.mounted || !doc?.body || isDashboardPage()) return false;
+        if (state.mounted || !doc?.body) return false;
         if (doc.body.classList.contains('auth-screen')) return false;
         if (root()) return false;
         STYLES.forEach(ensureStylesheet);
@@ -992,12 +1074,23 @@
         ['crmBusinessContextChanged', 'crmBusinessScopeChanged', 'roleSwitched']
             .forEach(name => global.addEventListener(name, onContextChanged));
         watchBookingPanel();
+        if (!isExcludedPage(CHAT_PATHS) && typeof global.matchMedia === 'function') {
+            state.sideMedia = global.matchMedia(SIDE_CHAT_MEDIA);
+            state.sideMedia.addEventListener?.('change', attachSideChat);
+            attachSideChat();
+        }
         return true;
     }
 
     function destroy() {
         leaveEditor();
         if (state.open) setOpen(false, { restoreFocus: false });
+        global.CrmSideChat?.detach();
+        state.sideMedia?.removeEventListener?.('change', attachSideChat);
+        state.sideMedia = null;
+        state.tab = 'widgets';
+        state.steppedAside = false;
+        global.removeEventListener('resize', syncBookingPanel);
         state.bookingObserver?.disconnect?.();
         state.bookingObserver = null;
         global.removeEventListener('crm:tasks-updated', onTasksUpdated);

@@ -1,5 +1,7 @@
 'use strict';
 
+const { uahDecimalToMinorUnits } = require('./payments/money');
+
 const MAX_MINOR = 9223372036854775807n;
 
 class ManagementInputError extends Error {
@@ -79,7 +81,7 @@ function projectManagementPnl(rows, legacy, from, to) {
             row.finance_amount_uah !== null) {
             const key = String(row.finance_transaction_id);
             if (!payroll.has(key)) payroll.set(key, { financeTransactionId: key,
-                total: money(row.finance_amount_uah) * 100n, financeDate: row.finance_date, allocated: 0n });
+                total: uahDecimalToMinorUnits(row.finance_amount_uah), financeDate: row.finance_date, allocated: 0n });
         }
         if (['piecework', 'hourly'].includes(row.kind) && row.payroll_installment_id) {
             const key = String(row.payroll_installment_id);
@@ -133,15 +135,15 @@ function projectManagementPnl(rows, legacy, from, to) {
                 issues.push('Finance transaction is claimed by multiple economic operations');
             }
             if (revenue && row.finance_amount_uah !== null &&
-                claims.reduce((total, claim) => total + money(claim.amount_minor), 0n) > money(row.finance_amount_uah) * 100n) {
+                claims.reduce((total, claim) => total + money(claim.amount_minor), 0n) > uahDecimalToMinorUnits(row.finance_amount_uah)) {
                 issues.push('Revenue allocations exceed the finance income');
             }
             if (labor && row.finance_amount_uah !== null &&
-                claims.reduce((total, claim) => total + money(claim.amount_minor), 0n) > money(row.finance_amount_uah) * 100n) {
+                claims.reduce((total, claim) => total + money(claim.amount_minor), 0n) > uahDecimalToMinorUnits(row.finance_amount_uah)) {
                 issues.push('Payroll allocations exceed finance expense');
             }
         }
-        if (row.kind === 'earned_revenue' && (row.finance_type !== 'income' || money(row.finance_amount_uah ?? '0') * 100n < money(row.amount_minor))) {
+        if (row.kind === 'earned_revenue' && (row.finance_type !== 'income' || uahDecimalToMinorUnits(row.finance_amount_uah ?? '0') < money(row.amount_minor))) {
             issues.push('Earned revenue does not match the linked finance income');
         }
         if (row.kind === 'earned_revenue' && (row.booking_business !== row.business_context ||
@@ -151,7 +153,7 @@ function projectManagementPnl(rows, legacy, from, to) {
                 row.payment_order_type !== 'booking' || row.payment_source_id !== row.finance_booking_id))) {
             issues.push('Canonical booking or cash reference changed');
         }
-        if (row.kind === 'direct_cost' && (row.finance_type !== 'expense' || money(row.finance_amount_uah ?? '0') * 100n !== money(row.amount_minor))) {
+        if (row.kind === 'direct_cost' && (row.finance_type !== 'expense' || uahDecimalToMinorUnits(row.finance_amount_uah ?? '0') !== money(row.amount_minor))) {
             issues.push('Direct cost does not match the linked finance expense');
         }
         if (row.kind === 'direct_cost' && row.finance_date !== row.effect_on) issues.push('Finance cost recognition date changed');

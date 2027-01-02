@@ -61,6 +61,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkChatEventCards` | `checkChatEventCards` | `services/chatCards/cards.js` | chat | `60000` | none |
 | `checkPersonalCards` | `checkPersonalCards` | `services/chatCards/personal.js` | chat | `60000` | none |
 | `checkDailyCards` | `checkDailyCards` | `services/chatCards/daily.js` | chat | `60000` | none |
+| `checkAgentWork` | `checkAgentWork` | `services/agentWork/dispatcher.js` | agents | `60000` | none |
 | `checkExpiredChatMessages` | `checkExpiredChatMessages` | `services/scheduler.js` | chat | `60000` | none |
 | `checkAutoReviewRequests` | `checkAutoReviewRequests` | `services/scheduler.js` | reviews | `60000` | `hourly` |
 | `checkTeamPulseReminder` | `checkTeamPulseReminder` | `services/scheduler.js` | team-pulse | `60000` | `daily` |
@@ -132,7 +133,7 @@ moves the lead to `completed`, and a booking cancelled in the last three days
 through another path (banquet set, lesson series) returns a booked lead to
 `deal`. Each booking is synced in its own transaction through
 `transitionLeadStage` with a drift guard; older leads are never realigned here
-(see `scripts/lead-stage-sync.js`, Red block LEAD-STAGE-SYNC). Coverage lives in
+(see `scripts/lead-stage-sync.js`). Coverage lives in
 `tests/lead-booking-stage-sync.test.js`.
 
 `checkTaskKpiReminders` sends one reminder an hour before the deadline of an open checklist task, to the owner and, once, to the person who set it. The trigger is derived every minute from the current deadline, so a moved deadline never fires the old one; each (task, deadline, person, channel) is claimed in `task_kpi_reminders` before sending, and the task is re-checked as open right before delivery. Everyone the task concerns receives it; the channel (CRM, Telegram or both) is the `kpi_reminder_channel` setting. Coverage lives in `tests/task-kpi-reminder.test.js`.
@@ -140,6 +141,10 @@ through another path (banquet set, lesson series) returns a booked lead to
 `checkChatEventCards` looks after open event cards: it closes the cards of cancelled and finished events, adds people who joined the shift, creates one task per person who has not pressed «Бачив» in time and closes tasks nobody needs any more. New messages and tasks appear only while their `chat_card_*` rules are active; all of them are off after the migration. It also asks the team how an event went (`chat_card_feedback`) and archives event chats 7 days after the event (`chat_event_archive`), both off, see `docs/specs/chat-event-finish.md`. Tests: `tests/chat-event-cards.test.js`, `tests/integration/chat-event-finish.integration.test.js`, `tests/integration/chat-event-cards.integration.test.js`, `tests/integration/chat-record-cards.integration.test.js`.
 
 `checkPersonalCards` writes to people in their personal «CRM» conversation: announcements whose time has come, the start of a shift, a confirmed deposit and the question about wishes for the next schedule (one day before the task «Виставити графік» is created, 10:00–21:00 Kyiv time). One row of `chat_personal_cards` per person and subject keeps a repeated run from sending twice. The shift, the deposit and the question are sent only while `chat_personal_shift_start`, `chat_personal_deposit` and `chat_personal_schedule_wishes` are active; all are off after the migration. Tests: `tests/chat-personal-cards.test.js`, `tests/integration/chat-personal-cards.integration.test.js`, `tests/integration/schedule-wishes.integration.test.js`.
+
+`checkAgentWork` keeps the work of AI agents moving: it closes approvals whose time is over, returns to the queue a run whose process died (the lease is over), stops the agents of a person who has left, follows changes of the CRM tasks and starts what waits in the queue. While `ai_agent_settings.mode` is `off` in every business it only looks at that one table and expires old approvals. Every step is a transaction with a row lock, so a restart or a second instance does not run the same work twice. Tests: `tests/agent-work.test.js`, `tests/integration/agent-work.integration.test.js`.
+
+`checkAutoOrdering` opens a purchase need from CRM for an item of the park that has an active automatic rule and is at its minimum. It orders nothing, asks for no approval and writes to nobody. An open need is not doubled, one that a person closed is not opened again for 7 days, see `docs/specs/suppliers.md`. A lock per item keeps a second instance from adding another one. Tests: `tests/integration/low-stock-needs.integration.test.js`.
 
 `checkDailyCards` posts the shared cards of the day into the one chat chosen in its settings: the morning summary from 9:00 Kyiv time and the handover of the shift from 30 minutes before the park closes. One row of `chat_daily_cards` per kind and day keeps a restart, a second instance or another chat from getting a second one. A rule switched on after today's hour starts with the next one. Both rules, `chat_daily_summary` and `chat_daily_handover`, are off after the migration. Tests: `tests/chat-daily-cards.test.js`, `tests/integration/chat-daily-cards.integration.test.js`.
 
@@ -225,12 +230,12 @@ skip, and query error paths. It still has no durable multi-instance lock and no
 `scheduler_executions` pause/error accounting, but its only runtime mutation is
 removing expired local greeting cache rows.
 
-`telegramRetryQueue` remains a raw 30-second retry loop for failed Telegram
-notifications. Its queue is in-memory only: queued retries are lost on process
-restart and are not shared across app instances. `processRetryQueue()` now has
-an in-process overlap guard, so a second tick in the same Node.js process skips
-while the first retry pass is still running. It still has no durable
-multi-instance lock and no `scheduler_executions` pause/error accounting.
+`telegramRetryQueue` runs every 30 seconds. Migration 575 adds durable retry
+receipts and a business-specific generation. The in-memory timer belongs to
+a single process, with an overlap guard and a conditional database claim for
+multi-instance safety. A restart holds earlier rows for operator review. A
+new producer generation needs separate approval after legacy workers drain.
+No automatic recovery of ambiguous sends or replay of held rows is allowed.
 
 `eventBusProcessOutbox` remains a raw 5-second relay, but its duplicate
 protection lives inside `services/eventBus.js`: `processOutbox()` opens a
@@ -246,9 +251,7 @@ scheduler-facing wrapper in `lib/marketing-agent.js` with an in-process overlap
 guard and `finally` reset. The wrapper does not add durable multi-instance
 locking and does not write `scheduler_executions` pause/error accounting.
 
-`marketingWeeklyPlan` was switched off by the owner's decision of 2026-12-25: it
-created ten draft posts every Wednesday that nobody used. The server no longer
-starts it. `runMarketingWeeklyPlanScheduler` stays in `lib/marketing-agent.js`,
+`marketingWeeklyPlan` is disabled. The server no longer starts it. `runMarketingWeeklyPlanScheduler` stays in `lib/marketing-agent.js`,
 and the manual "generate weekly plan" action still works.
 
 `dashboardAlertBroadcaster` was removed in the dashboard audit (D-33): every alert
@@ -309,7 +312,7 @@ DB/WebSocket/Telegram side effects only after eligibility checks pass.
 PostgreSQL behavior coverage for `checkHrAutoClose` and `checkHrNoShow`:
 empty windows, eligible mutations, duplicate tick suppression, row-lock
 blocking, overlapping tick skips, failure rollback, and terminal compensation
-snapshot idempotency. Since the owner block RED-SCHEDULE-ABSENCE (2026-12-11)
+snapshot idempotency.
 `checkHrNoShow` runs every minute and writes no attendance rows: «не вийшов» is
 computed by `js/hr-attendance-rule.js` (planned start + 5 min, Europe/Kyiv), the job
 only sends the Telegram notice «Не відмітились на роботі» once per overdue shift
@@ -347,7 +350,7 @@ This pack is considered done when all of these remain true:
 
 ## Catalog Images Are On Demand
 
-The former nightly stale catalog image refresh is retired by owner decision.
+The former nightly catalog image refresh is retired.
 Catalog image generation starts only through an explicit authenticated manual
 request in `routes/catalogs.js`; polling and apply remain separate operations.
 No periodic catalog image job, provider catch-up, or regeneration on image age

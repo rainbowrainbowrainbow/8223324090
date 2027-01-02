@@ -87,11 +87,14 @@ test('host links must match their program before overlap and price are recalcula
     assert.equal(owners[0].price + owners[1].price, 3000 + 1050);
 });
 
-test('banquet pricing preserves the submitted fixed activity price and ignores a later catalog change', async () => {
-    const booking = slot('12:00');
+test('banquet pricing takes a new activity from the catalog and keeps the submitted price of a pinata', async () => {
     const db = { query: async () => ({ rows: [{ id: 'test', is_per_child: false, price: 1900 }] }) };
-    assert.equal(await applyEffectiveBookingPrice(db, booking, { perChildOnly: true }), null);
-    assert.equal(booking.price, 1500);
+    const booking = slot('12:00');
+    await applyEffectiveBookingPrice(db, booking, { keepPinataPrice: true });
+    assert.equal(booking.price, 1900);
+    const pinata = { ...slot('12:00'), pinataMode: 'park', pinataNumber: '12' };
+    assert.equal(await applyEffectiveBookingPrice(db, pinata, { keepPinataPrice: true }), null);
+    assert.equal(pinata.price, 1500);
 });
 
 test('editing or moving an old, unpriced host never buys an option without an explicit selection', async () => {

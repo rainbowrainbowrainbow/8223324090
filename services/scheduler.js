@@ -30,6 +30,7 @@ const { shouldTemplateRunOnDate } = require('./afishaRecurrence');
 const { formatAfishaBlock } = require('./templates');
 const { CLIENT_PINATA_FILLER_LABEL, isClientOwnedPinataFiller } = require('./pinataMode');
 const { createLogger } = require('../utils/logger');
+const { averageUahSql, uahText } = require('../utils/financeAmounts');
 const { canViewBooking, getVisibleBookingScope } = require('./bookingVisibility');
 const { processMissedSlots } = require('./taskScheduling');
 const {
@@ -66,6 +67,7 @@ async function checkBirthdayCalls() {
     return result.created || result.archived ? result : skipSchedulerTracking();
 }
 
+const { isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('Scheduler');
 const CUSTOMER_BIRTHDAY_TAGS_BACKFILL_SETTING_KEY = 'customer_birthday_tags_backfill_done';
 const CUSTOMER_TELEGRAM_ID_SQL = `NULLIF(BTRIM(COALESCE(
@@ -146,11 +148,13 @@ const DIGEST_SEND_MESSAGES = {
     DIGEST_SENT: 'Дайджест дня відправлено',
     NO_CHAT_ID: 'Telegram Chat ID не налаштовано',
     NO_BOT_TOKEN: 'Telegram bot token не налаштовано на сервері',
+    TELEGRAM_OFF: 'Надсилання в Telegram вимкнено.',
     TELEGRAM_SEND_FAILED: 'Telegram не прийняв дайджест. Перевірте налаштування бота або chat id.',
     DIGEST_INTERNAL_ERROR: 'Не вдалося сформувати або відправити дайджест'
 };
 
 function classifyDigestSendFailure(result, err) {
+    if (result?.reason === 'telegram_off') return { code: 'TELEGRAM_OFF', reason: 'telegram_off', message: DIGEST_SEND_MESSAGES.TELEGRAM_OFF };
     const description = String(result?.description || result?.error || err?.message || '').toLowerCase();
     if (description.includes('no bot token') || description.includes('bot token') || description.includes('invalid token') || description.includes('unauthorized')) {
         return { code: 'NO_BOT_TOKEN', reason: 'no_bot_token', message: DIGEST_SEND_MESSAGES.NO_BOT_TOKEN };
@@ -534,6 +538,8 @@ async function checkAutoReminder() {
 }
 
 async function checkAutoBackup() {
+    // No copy leaves while Telegram is off, so no day is marked as saved and no failure is raised.
+    if (!isTelegramWorkOn()) return skipSchedulerTracking();
     try {
         const result = await pool.query("SELECT value FROM settings WHERE key = 'backup_time'");
         const backupTime = result.rows[0]?.value || '03:00';
@@ -564,7 +570,7 @@ async function checkAutoBackup() {
                     `📅 Дата: ${todayStr}\n` +
                     `⏰ Час: ${backupTime}\n` +
                     `❌ Причина: ${reason}\n\n` +
-                    `Перевірте: GET /api/backup/verify`, { company: DEFAULT_BUSINESS_CONTEXT }
+                    `Перевірте: GET /api/backup/verify`, { company: DEFAULT_BUSINESS_CONTEXT, purpose: 'backup' }
                 );
             }
             const failure = new Error('Scheduled backup failed');
@@ -583,7 +589,7 @@ async function checkAutoBackup() {
             const chatId = await getConfiguredChatId();
             if (chatId && !err?.backupAlertSent) {
                 await sendTelegramMessage(chatId,
-                    `🚨 <b>БЕКАП — КРИТИЧНА ПОМИЛКА</b>\n\n❌ Код: ${err?.code || 'BACKUP_SCHEDULER_FAILED'}`, { company: DEFAULT_BUSINESS_CONTEXT }
+                    `🚨 <b>БЕКАП — КРИТИЧНА ПОМИЛКА</b>\n\n❌ Код: ${err?.code || 'BACKUP_SCHEDULER_FAILED'}`, { company: DEFAULT_BUSINESS_CONTEXT, purpose: 'backup' }
                 );
             }
         } catch { /* prevent infinite loop */ }
@@ -1035,7 +1041,7 @@ async function checkBirthdayGreetings() {
             if (customer.phone) text += ` · 📞 ${customer.phone}`;
             text += `\n`;
             if (customer.total_bookings > 0) {
-                text += `   📊 Візитів: ${customer.total_bookings} · Витрачено: ${customer.total_spent || 0} ₴\n`;
+                text += `   📊 Візитів: ${customer.total_bookings} · Витрачено: ${uahText(customer.total_spent)} ₴\n`;
             }
             text += `\n`;
         }
@@ -1146,7 +1152,7 @@ async function checkDormantCustomers() {
             const days = Math.floor((Date.now() - new Date(c.last_visit).getTime()) / (1000*60*60*24));
             text += `👤 <b>${c.name}</b> — ${days} днів\n`;
             if (c.phone) text += `   📞 ${c.phone}`;
-            text += ` · ${c.total_bookings} візит. · ${c.total_spent} ₴\n\n`;
+            text += ` · ${c.total_bookings} візит. · ${uahText(c.total_spent)} ₴\n\n`;
         }
         text += `💡 <i>Зателефонуйте або надішліть пропозицію!</i>`;
 
@@ -1487,7 +1493,7 @@ async function checkAutoReport() {
         const reportBookingBusinessScope = pushDefaultTimelineBusinessContext(reportBookingParams, 'b');
         const bookingsResult = await pool.query(
             "SELECT COUNT(*)::int AS total, SUM(CASE WHEN status='confirmed' THEN 1 ELSE 0 END)::int AS confirmed, " +
-            "COALESCE(SUM(price),0)::numeric AS revenue, COALESCE(AVG(price),0)::numeric AS avg_check " +
+            `COALESCE(SUM(price),0)::numeric AS revenue, ${averageUahSql('price')} AS avg_check ` +
             `FROM bookings b WHERE b.date = $1 AND b.linked_to IS NULL AND b.status != 'cancelled' AND ${TRUSTED_QA_BOOKING_EXCLUSION} AND ${reportBookingBusinessScope} ${reportBookingVisibility.sql}`,
             reportBookingParams
         );
@@ -1520,11 +1526,15 @@ async function checkAutoReport() {
             topProgramParams
         );
 
+        // Whole sums keep the look they have in this report. A comma before kopecks must not also split thousands,
+        // so one sum with kopecks switches the message to the common look.
+        const whole = [stats.revenue, stats.avg_check].every(value => Number.isInteger(Number(value)));
+        const sumText = value => whole ? Number(value).toLocaleString() : uahText(value, { grouped: true });
         let text = `📊 <b>ЩОДЕННИЙ ЗВІТ — ${dateFormatted}</b>\n`;
         text += `━━━━━━━━━━━━━━━━━\n\n`;
         text += `📅 Бронювань: <b>${stats.total}</b> (підтверджено: ${stats.confirmed})\n`;
-        text += `💰 Виручка: <b>${Number(stats.revenue).toLocaleString()} ₴</b>\n`;
-        text += `📈 Сер. чек: <b>${Math.round(stats.avg_check).toLocaleString()} ₴</b>\n\n`;
+        text += `💰 Виручка: <b>${sumText(stats.revenue)} ₴</b>\n`;
+        text += `📈 Сер. чек: <b>${sumText(stats.avg_check)} ₴</b>\n\n`;
 
         if (topProgramResult.rows.length > 0) {
             text += `🏆 <b>Топ програми:</b>\n`;
@@ -1765,7 +1775,7 @@ async function checkAutoReviewRequests() {
             };
 
             try {
-                const sendResult = await sendTelegramMessage(tgChatId, text, { company: DEFAULT_BUSINESS_CONTEXT,
+                const sendResult = await sendTelegramMessage(tgChatId, text, { company: DEFAULT_BUSINESS_CONTEXT, purpose: 'customer',
                     reply_markup: JSON.stringify(keyboard)
                 });
                 if (!sendResult?.ok) {
@@ -2222,76 +2232,10 @@ async function checkRecurringAnnouncements() {
     }
 }
 
-// v22.18: Auto-ordering — check stock levels and create order requests
+// Little is left of an item with an automatic rule: a need on the page «Закупівлі», never an order.
 async function checkAutoOrdering() {
     try {
-        const autoOrderParams = [];
-        const stockBusiness = pushBusinessContextCondition(autoOrderParams, DEFAULT_BUSINESS_CONTEXT, 'ws');
-        const result = await pool.query(`
-            SELECT aor.id AS rule_id, aor.stock_id, aor.contractor_id, aor.reorder_quantity,
-                   ws.name AS stock_name, ws.quantity, ws.min_quantity, ws.unit,
-                   c.name AS contractor_name, c.telegram_chat_id AS contractor_tg,
-                   COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}') AS business_context
-            FROM auto_order_rules aor
-            JOIN warehouse_stock ws ON ws.id = aor.stock_id
-             AND COALESCE(aor.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-            LEFT JOIN contractors c ON c.id = aor.contractor_id
-            WHERE aor.is_active = true
-              AND ws.is_active = true
-              AND ${stockBusiness}
-              AND ws.quantity <= ws.min_quantity
-              AND NOT EXISTS (
-                  SELECT 1 FROM auto_order_requests req
-                  WHERE req.stock_id = aor.stock_id
-                    AND COALESCE(req.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-                    AND req.status IN ('pending', 'approved')
-                    AND req.created_at > NOW() - INTERVAL '24 hours'
-              )
-        `, autoOrderParams);
-
-        if (result.rows.length === 0) return;
-
-        const chatId = await getConfiguredChatId();
-        if (!chatId) return;
-
-        for (const item of result.rows) {
-            const reqResult = await pool.query(
-                `INSERT INTO auto_order_requests (business_context, stock_id, contractor_id, quantity, current_stock, min_stock)
-                 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-                [item.business_context || DEFAULT_BUSINESS_CONTEXT, item.stock_id, item.contractor_id, item.reorder_quantity, item.quantity, item.min_quantity]
-            );
-            const requestId = reqResult.rows[0].id;
-
-            const text = `🛒 <b>Автозамовлення #${requestId}</b>\n\n`
-                + `📦 <b>${item.stock_name}</b>\n`
-                + `📊 Залишок: ${item.quantity} ${item.unit} (мін: ${item.min_quantity})\n`
-                + `📝 Замовити: ${item.reorder_quantity} ${item.unit}\n`
-                + (item.contractor_name ? `🏢 Підрядник: ${item.contractor_name}\n` : '')
-                + `\nПідтвердити замовлення?`;
-
-            const keyboard = {
-                inline_keyboard: [[
-                    { text: '✅ Підтвердити', callback_data: `order_approve:${requestId}` },
-                    { text: '❌ Відхилити', callback_data: `order_reject:${requestId}` }
-                ]]
-            };
-
-            const msgResult = await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT,
-                reply_markup: JSON.stringify(keyboard)
-            });
-
-            if (msgResult && msgResult.ok) {
-                await pool.query(
-                    `UPDATE auto_order_requests
-                     SET telegram_message_id = $1
-                     WHERE id = $2
-                       AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
-                    [msgResult.result.message_id, requestId, item.business_context || DEFAULT_BUSINESS_CONTEXT]
-                );
-            }
-
-            log.info(`Auto-order request #${requestId} created for ${item.stock_name} (${item.quantity}/${item.min_quantity})`);
-        }
+        await require('./suppliers/lowStock').openLowStockNeeds(pool);
     } catch (err) {
         if (!err.message.includes('does not exist')) {
             log.error('checkAutoOrdering error', err);
@@ -2405,6 +2349,13 @@ async function checkCertExpiryReminders() {
         `, [todayStr, [DEFAULT_BUSINESS_CONTEXT, ...STANDARD_NOTICE_PAIRS.map(pair => pair.company)]]);
 
         if (result.rows.length === 0) return;
+
+        // Only the message is switched off: the day is closed, so the job does not come back every minute.
+        if (!isTelegramWorkOn()) {
+            certExpirySentToday = todayStr;
+            await setLastSent('cert_expiry_reminder', todayStr);
+            return;
+        }
 
         const chatId = await getConfiguredChatId();
         if (!chatId) return skipSchedulerTracking();

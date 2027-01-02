@@ -236,7 +236,7 @@ const CSS_SURFACE = [
         owner: 'chat',
         category: 'feature-shared',
         status: 'active',
-        reason: 'The window «У чат» of a booking, a customer and a product, linked directly by booking-summary.html, customers.html and programs.html.'
+        reason: 'The window «У чат» of a booking, a customer and a product, linked directly by index.html, booking-summary.html, customers.html and programs.html.'
     },
     {
         file: 'css/chat-album.css',
@@ -251,6 +251,13 @@ const CSS_SURFACE = [
         category: 'feature-shared',
         status: 'active',
         reason: 'Answers of the team after an event, linked directly by booking-summary.html and customers.html.'
+    },
+    {
+        file: 'css/booking-chat-notes.css',
+        owner: 'chat',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'Texts and photos from a chat kept in a booking, linked directly by index.html, customers.html and chat.html.'
     },
     {
         file: 'css/chat-write.css',
@@ -309,6 +316,13 @@ const CSS_SURFACE = [
         reason: 'Dashboard alert and exceptions row styles loaded by dashboard.html.'
     },
     {
+        file: 'css/dashboard-puzzle.css',
+        owner: 'dashboard',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Dashboard «Пазл» (screens of pieces, arranging, sheets) loaded by dashboard.html; everything is under .puzzle or pz-* classes.'
+    },
+    {
         file: 'css/dashboard-settings.css',
         owner: 'dashboard',
         category: 'page-scoped-large',
@@ -349,6 +363,13 @@ const CSS_SURFACE = [
         category: 'shell',
         status: 'active',
         reason: '«Мій день» drawer on every CRM page (D-37): edge tab, overlay drawer, phone bottom sheet; loaded by js/crm-day-panel.js.'
+    },
+    {
+        file: 'css/crm-side-chat.css',
+        owner: 'chat',
+        category: 'shell',
+        status: 'active',
+        reason: 'The chat beside a working page: tabs of the right column, its edge tab and the room the page makes for it; loaded by js/crm-day-panel.js.'
     },
     {
         file: 'css/entity-card.css',
@@ -412,6 +433,13 @@ const CSS_SURFACE = [
         category: 'feature-shared',
         status: 'active',
         reason: 'Wishes for the schedule, shown to the person who composes it, linked directly by staff.html and profile.html.'
+    },
+    {
+        file: 'css/suppliers.css',
+        owner: 'warehouse',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Suppliers on the warehouse page: the directory, the card, prices, comparison and their windows.'
     },
     {
         file: 'css/staff-account-form.css',
@@ -758,6 +786,20 @@ const CSS_SURFACE = [
         category: 'shell',
         status: 'active',
         reason: 'Root booking timeline styles.'
+    },
+    {
+        file: 'css/agent-delegate.css',
+        owner: 'agents',
+        category: 'shared',
+        status: 'active',
+        reason: 'AI agents: the delegation window, the agent line in a task card and the state of the work under a chat message.'
+    },
+    {
+        file: 'css/agents.css',
+        owner: 'agents',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'AI agents: the page «Агенти».'
     },
     {
         file: 'css/job-instructions.css',

@@ -3636,10 +3636,6 @@ body.dark-mode .staff-schedule-range-retry:focus-visible,
     font-style: italic;
     opacity: 0.75;
 }
-.sch-cell.status-unset .sch-typical-tag {
-    font-size: 0.75em;
-    letter-spacing: 0.02em;
-}
 .sch-cell.status-unset:hover {
     background: rgba(148,163,184,0.08);
 }
@@ -6323,7 +6319,7 @@ p.schedule-day-shift:focus-visible {
 
 /* ==========================================================================
    Schedule cell, attendance, groups, today column and weekends
-   (schedule redesign, stream sched-cell, owner approval 2026-12-11)
+   Layout and accessibility notes
    Colours meet 4.5:1 on the cell surface in both themes; text is never below 12 px
    and never overflows the cell: lines clamp, narrow cells switch to short text,
    the full text stays in the tooltip and the aria-label.
@@ -7019,7 +7015,7 @@ body.dark-mode #scheduleWrapper .schedule-table tbody tr.is-schedule-focus td.to
 }
 
 /* ==========================================
-   sched-editor (2026-12-11): marker bar, quick «Додати зміну», compact «План дня»
+   Marker bar and day plan controls
    ========================================== */
 .schedule-marker-slot { display: grid; gap: .5rem; margin-block: .5rem; min-inline-size: 0; }
 .schedule-marker-bar {
@@ -7278,9 +7274,9 @@ body.dark-mode .sch-status-switch input:checked + span, [data-theme="dark"] .sch
 }
 
 /* ==========================================================================
-   Quiet style (stream sched-style, owner decision 2026-12-11: K-18 A «Тихий»)
+   Quiet schedule style
    No gradients or glow, one surface, thin grid lines, today = a bar under the date
-   plus the thin full-height frame of the today column and a faint warm Sat/Sun (K-19 A+B).
+   plus the full-height frame of the today column and a faint weekend tint.
    Type scale 12 / 13 / 14 / 16 / 20, weights 500 / 600 / 700 (K-15).
    Controls 40 px on desktop, 44 px on phones, radius 10 (K-16).
    Colours come from the --sch-* tokens above, one rule for both themes (K-17 A).
@@ -7705,7 +7701,7 @@ body.staff-schedule-compact #linkModalOverlay #linkConfirmBtn {
     flex: 1 1 100%;
 }
 
-/* The suggestion remains unconfirmed. Keep its label separate from the time. */
+/* Shift source stays distinct from time, role, and attendance. */
 #scheduleWrapper .schedule-table .sch-cell.status-unset .sch-typical-plan {
     display: grid;
     justify-items: center;
@@ -7714,11 +7710,24 @@ body.staff-schedule-compact #linkModalOverlay #linkConfirmBtn {
     font-style: normal;
     color: var(--sch-muted);
 }
-#scheduleWrapper .schedule-table .sch-cell .sch-typical-tag {
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1.3;
-    border-bottom: 1px dashed currentColor;
+#scheduleWrapper .schedule-table .sch-shift-source {
+    box-sizing: border-box;
+    max-width: 100%;
+    margin-block-start: 2px;
+    padding: 0 3px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    color: var(--sch-ink);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+#scheduleWrapper .schedule-table .sch-shift-source.is-typical {
+    border-style: dashed;
+}
+#scheduleWrapper .schedule-table .sch-shift-source-short {
+    display: none;
 }
 #scheduleWrapper .schedule-table .sch-cell .sch-segment-lines:not(.is-multi) .sch-profession {
     white-space: normal;
@@ -7736,12 +7745,8 @@ body.staff-schedule-compact #linkModalOverlay #linkConfirmBtn {
         display: block;
     }
 }
-@container (max-width: 48px) {
-    #scheduleWrapper .schedule-table .sch-cell .sch-typical-tag {
-        font-size: 0;
-    }
-    #scheduleWrapper .schedule-table .sch-cell .sch-typical-tag::before {
-        content: "тип.";
-        font-size: 12px;
-    }
+@container (max-width: 68px) {
+    #scheduleWrapper .schedule-table .sch-shift-source-full { display: none; }
+    #scheduleWrapper .schedule-table .sch-shift-source-short { display: inline; }
+    #scheduleWrapper .schedule-table .sch-shift-source { padding-inline: 1px; }
 }

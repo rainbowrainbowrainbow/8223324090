@@ -72,6 +72,7 @@ const ALLOWED_SOURCE_SURFACES = new Set([
     'profile_my_cabinet_move_to_today_drop',
     'alerts_panel',
     'hermes',
+    'agent_work',
     'task_watchdog',
     'services.scheduler'
 ]);

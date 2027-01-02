@@ -137,7 +137,7 @@
     function servingHtml(serving, ui) {
         var busy = ui.busy === serving.key;
         var items = serving.items.map(function (item) {
-            return '<li>' + esc([item.title, '×', item.quantity, item.servingUnit].filter(Boolean).join(' ')) + '</li>';
+            return '<li>' + esc([item.title, '×', String(item.quantity).replace('.', ','), item.servingUnit].filter(Boolean).join(' ')) + '</li>';
         }).join('');
         return '<li class="chat-event-serving"><div><strong>Видача ' + esc(serving.time) + '</strong>' +
             (serving.readyAt ? '<span class="chat-event-seen">' + icon('check') + 'Готово ' + moment(serving.readyAt) + '</span>' : '') +

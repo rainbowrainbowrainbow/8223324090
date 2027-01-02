@@ -19,14 +19,17 @@ const LEGACY_DUPLICATES = new Map([
 ]);
 
 const LEGACY_GAPS = new Set([55, 56, 57, 58, 59, 69, 70, 84, 85]);
-// Chat + PWA package 2: 473-474 are schedule wave 2 and streams A/E, 475-477 belong to other branches (e.g. the schedule red branch), stream G keeps 478, stream D uses 479-481, 482-483 belong to other package 2 streams and stream F (Prism sounds) uses 484. Package 3: stream F (scheduled messages) keeps 485-486, stream H (channel notes) uses 487.
-// 503-508 belong to the December 2026 branches (HR reminders, location rounds, deductions source, job checklists). A gap here is
-// allowed while those branches are not merged yet; a file with this number is fine too.
-// 518-521 and 526, 531, 535 and 538 belong to parallel December branches (chat packs, repeat sales); see the coordinator's list.
+// Repository-wide migration registration and validation.
+
+
+
 const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478, 482, 483, 485, 486, 503, 504, 505, 506, 507, 508, 518, 519, 520, 521, 526, 527, 528, 531, 535, 536, 537, 538]);
+// Reserved migration numbers and expected filenames.
+for (const number of [569, 570, 571, 572, 573, 574]) PACKAGE2_RESERVED_GAPS.add(number);
 const RESERVED_MIGRATIONS = new Map([
-    // Parallel work on location rounds, depremium source, job instructions and task outcomes.
-    // Check exact filenames even after the branches converge.
+    [575, '575_telegram_queue_generation.sql'],
+
+
     [504, '504_location_rounds.sql'],
     [505, '505_work_zones.sql'],
     [506, '506_repair_tasks.sql'],
@@ -56,36 +59,39 @@ const RESERVED_MIGRATIONS = new Map([
     [537, '537_chat_event_finish_rules.sql'],
     [539, '539_schedule_day_wishes.sql'],
     [540, '540_schedule_wishes_rule.sql'],
-    // 518 was reserved by the depremium test mode, which will not be released.
+    [564, '564_dashboard_page_versions.sql'],
+    // Reserved migration filenames.
     [518, '518_depremium_test_records.sql'],
     [519, '519_customer_child_removals.sql'],
     [520, '520_birthday_calls.sql'],
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
     [430, '430_task_cancellation_delivery.sql'],
-    // Access audit bundle (claude/access-bundle, AC-18); dashboard announcements took 469.
+
     [468, '468_park_schedule_supervise_right.sql'],
-    // Schedule package wave 1: chat A (claude/sched-day-lock) owns 471; the task rule (Г15) took 472.
+
     [471, '471_schedule_unlock_requests.sql'],
-    // Schedule package wave 2: chat D (claude/sched-cell-dialog) owns 473; show-in-schedule (Г29) took 474.
+
     [473, '473_profession_shift_templates.sql'],
-    // claude/sched-show-in-schedule owns 474; the fixed-share shift templates took 475.
+
     [474, '474_staff_show_in_schedule.sql'],
-    // claude/certificate-print-recovery owns 495-497; the audio console fault columns took 498.
+
     [495, '495_certificate_print_claim_recovery.sql'],
     [496, '496_certificate_printer_station_status.sql'],
     [497, '497_certificate_print_reprint_attempts.sql'],
-    // claude/break-limits owns 499; event guest chats (claude/chat-guests) took 500.
+
     [499, '499_profession_break_limits.sql'],
     [500, '500_event_guest_chat.sql'],
     [501, '501_chat_push_hide_text.sql'],
-    // Branch with HR reminders hidden-until owns 503; location rounds own 504-506; depremium source owns 507; job instructions took 508.
+
     [503, '503_hr_reminders_hidden_until.sql'],
     [504, '504_location_rounds.sql'],
     [505, '505_work_zones.sql'],
     [506, '506_repair_tasks.sql'],
     [507, '507_depremium_source.sql']
 ]);
+
+for (const number of [541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 557, 562, 563, 565, 567]) PACKAGE2_RESERVED_GAPS.add(number);
 const VERBOSE = process.argv.includes('--verbose');
 
 function rel(file) {

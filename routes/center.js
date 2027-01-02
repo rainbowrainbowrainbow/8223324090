@@ -18,6 +18,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
+const { addUah, averageUahSql, uahText } = require('../utils/financeAmounts');
 const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { canUseAction, pageCapabilityDecision, requireAction, requirePageCapability, authenticateToken } = require('../middleware/auth');
 const { includesParkRecords, requireParkRecords } = require('../middleware/businessScopeGuard');
@@ -295,11 +296,12 @@ router.get('/overview', async (req, res) => {
             const [totalsResult, topProgramResult] = await Promise.all([
                 pool.query(`
                     SELECT
-                        COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS confirmed_revenue,
-                        COALESCE(SUM(b.price), 0)::int AS projected_revenue,
+                        COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS confirmed_revenue,
+                        COALESCE(SUM(b.price), 0)::float8 AS projected_revenue,
                         COUNT(*)::int AS bookings,
                         COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed_bookings,
-                        COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary_bookings
+                        COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary_bookings,
+                        ${averageUahSql("CASE WHEN b.status = 'confirmed' THEN COALESCE(b.price, 0) END")} AS avg_check
                     FROM bookings b
                     WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date
                       AND b.date::date <= $2::date
@@ -322,8 +324,8 @@ router.get('/overview', async (req, res) => {
             ]);
 
             const row = totalsResult.rows[0] || {};
-            const revenue = parseInt(row.confirmed_revenue || 0);
-            const projectedRevenue = parseInt(row.projected_revenue || 0);
+            const revenue = Number(row.confirmed_revenue || 0);
+            const projectedRevenue = Number(row.projected_revenue || 0);
             const bookings = parseInt(row.bookings || 0);
             const confirmedBookings = parseInt(row.confirmed_bookings || 0);
 
@@ -333,7 +335,7 @@ router.get('/overview', async (req, res) => {
                 bookings,
                 confirmedBookings,
                 preliminaryBookings: parseInt(row.preliminary_bookings || 0),
-                avgCheck: confirmedBookings > 0 ? Math.round(revenue / confirmedBookings) : 0,
+                avgCheck: Number(row.avg_check || 0),
                 topProgram: topProgramResult.rows[0]?.program_name || '—'
             };
         }
@@ -998,7 +1000,7 @@ router.get('/clients/:id/bookings', async (req, res) => {
         const scoped = scopedBookingParams(req.user, scope, [req.params.id]);
         const customerContext = pushBusinessScopeCondition(scoped.params, scope, 'c');
         const result = await pool.query(`
-            SELECT b.id, b.date, b.time, b.program_name, b.category, b.duration, b.price, b.status, b.room, b.kids_count,
+            SELECT b.id, b.date, b.time, b.program_name, b.category, b.duration, b.price::float8 AS price, b.status, b.room, b.kids_count,
                    b.banquet_guests, b.banquet_adults, b.banquet_tables, b.banquet_menu
             FROM bookings b
             JOIN customers c ON c.id = b.customer_id
@@ -1075,7 +1077,7 @@ router.get('/briefing', async (req, res) => {
 
         const [bookingsRes, tasksRes, expiringDiscounts, staffRes] = await Promise.all([
             pool.query(`
-                SELECT b.date, b.time, b.program_name, b.category, b.price, b.status, b.room, b.kids_count, b.customer_id,
+                SELECT b.date, b.time, b.program_name, b.category, b.price::float8 AS price, b.status, b.room, b.kids_count, b.customer_id,
                        b.banquet_guests, b.banquet_adults, b.banquet_tables, b.banquet_menu
                 FROM bookings b
                 WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date AND b.status != 'cancelled' AND b.linked_to IS NULL
@@ -1110,7 +1112,7 @@ router.get('/briefing', async (req, res) => {
         ]);
 
         const bookings = bookingsRes.rows;
-        const totalRevenue = bookings.filter(b => b.status === 'confirmed').reduce((s, b) => s + (b.price || 0), 0);
+        const totalRevenue = bookings.filter(b => b.status === 'confirmed').reduce((s, b) => addUah(s, b.price), 0);
         const totalBookings = bookings.length;
         const confirmedCount = bookings.filter(b => b.status === 'confirmed').length;
         const preliminaryCount = bookings.filter(b => b.status === 'preliminary').length;
@@ -1397,7 +1399,7 @@ router.get('/operations/today', async (req, res) => {
                     price,
                     paymentStatus: row.payment_status || 'pending',
                     paidAmount,
-                    debtAmount: Math.max(0, price - paidAmount)
+                    debtAmount: Math.max(0, addUah(price, -paidAmount))
                 } : {}),
                 customerId: row.customer_id || null,
                 clientName: row.customer_name || row.group_name || row.label || '',
@@ -1501,7 +1503,7 @@ router.get('/operations/today', async (req, res) => {
                 'payment_pending',
                 'warning',
                 `Оплата: ${booking.label}`,
-                canViewRevenue ? `Борг ${booking.debtAmount} грн` : 'Є непогашений залишок',
+                canViewRevenue ? `Борг ${uahText(booking.debtAmount)} грн` : 'Є непогашений залишок',
                 { bookingId: booking.id }
             )),
             ...unconfirmedBookings.slice(0, 8).map(booking => operationsIssue('booking_unconfirmed', 'warning', `Не підтверджено: ${booking.label}`, [booking.time, booking.clientName].filter(Boolean).join(' · '), { bookingId: booking.id })),
@@ -1574,11 +1576,11 @@ router.get('/reconciliation', requireCenterRevenue, async (req, res) => {
             pool.query(`
                 SELECT
                     COUNT(*)::int AS total_bookings,
-                    COALESCE(SUM(b.price), 0)::int AS total_price,
+                    COALESCE(SUM(b.price), 0)::float8 AS total_price,
                     COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed,
-                    COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS confirmed_revenue,
+                    COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS confirmed_revenue,
                     COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary,
-                    COALESCE(SUM(CASE WHEN b.status = 'preliminary' THEN b.price ELSE 0 END), 0)::int AS preliminary_revenue
+                    COALESCE(SUM(CASE WHEN b.status = 'preliminary' THEN b.price ELSE 0 END), 0)::float8 AS preliminary_revenue
                 FROM bookings b
                 WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date AND b.linked_to IS NULL AND b.status != 'cancelled'
                 ${bookingsScope.sql}
@@ -1656,7 +1658,7 @@ router.get('/heatmap', async (req, res) => {
         const result = await pool.query(`
             SELECT b.date,
                 COUNT(*)::int AS count,
-                COALESCE(SUM(b.price), 0)::int AS revenue
+                COALESCE(SUM(b.price), 0)::float8 AS revenue
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date AND b.status != 'cancelled' AND b.linked_to IS NULL
             ${scoped.sql}
@@ -1696,8 +1698,8 @@ router.get('/program-performance', async (req, res) => {
                 COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed,
                 COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary,
                 COUNT(*) FILTER (WHERE b.status = 'cancelled')::int AS cancelled,
-                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS revenue,
-                COALESCE(ROUND(AVG(CASE WHEN b.status = 'confirmed' THEN b.price END)), 0)::int AS avg_price,
+                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS revenue,
+                ${averageUahSql("CASE WHEN b.status = 'confirmed' THEN b.price END")} AS avg_price,
                 COALESCE(ROUND(AVG(b.kids_count) FILTER (WHERE b.status != 'cancelled')), 0)::int AS avg_kids
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date AND b.linked_to IS NULL
@@ -1754,7 +1756,7 @@ router.get('/cross-sell', async (req, res) => {
         const addonScope = scopedBookingParams(req.user, businessScope, [monthStart, today]);
         // Top add-ons (linked bookings)
         const addons = await pool.query(`
-            SELECT b.program_name, COUNT(*)::int AS count, COALESCE(SUM(b.price), 0)::int AS revenue
+            SELECT b.program_name, COUNT(*)::int AS count, COALESCE(SUM(b.price), 0)::float8 AS revenue
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date AND b.linked_to IS NOT NULL AND b.status != 'cancelled'
             ${addonScope.sql}

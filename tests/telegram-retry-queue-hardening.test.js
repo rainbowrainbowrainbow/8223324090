@@ -1,3 +1,5 @@
+// Covers the bot switched on; tests/telegram-work-off.test.js covers it switched off.
+process.env.TELEGRAM_WORK = 'on';
 const { describe, it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -5,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
+const epoch = require('../services/telegramWork').telegramQueueEpoch();
 const originalEnv = { ...process.env };
 const originalDateNow = Date.now;
 let state;
@@ -28,6 +31,7 @@ function webhookFixture({ owned = true, lookupFailure = false, operationalToken 
             if (name === './templates') return {};
             if (name === './outgoingCompany') return { DEFAULT_BUSINESS_CONTEXT: 'event_genix', refuseOtherCompany: async () => null, sendsStandardNotices: () => true };
             if (name === './timelineBusinessScope') return {};
+            if (name === './telegramWork') return require('../services/telegramWork');
             if (name === '../utils/logger') return { createLogger: () => ({ info() {}, warn() {}, error() {} }) };
             if (name === 'https') return { request(options, callback) {
                 requests.push(options.path.split('/').pop());
@@ -119,6 +123,7 @@ function resetState() {
     state = {
         logs: [],
         dbQueries: [],
+        retries: new Map(),
         sends: [],
         updates: []
     };
@@ -129,6 +134,26 @@ function loadTelegram() {
     installMock('../db', {
         pool: {
             query: async (sql, params = []) => {
+                const q = String(sql).trim().replace(/\s+/g,' ');
+                const [id] = params;
+                if (q.startsWith('INSERT INTO telegram_booking_retries')) {
+                    assert.equal(params[1], 'event_genix');
+                    state.retries.set(id,{ epoch, attempt: 0, claimed: false });
+                    return { rows: [{ queue_epoch: epoch }] };
+                }
+                if (q.startsWith('UPDATE telegram_booking_retries SET claimed_at=')) {
+                    assert.match(q, /telegram_queue_open/);
+                    const row = state.retries.get(id);
+                    if (!row || row.epoch !== params[2] || row.attempt !== params[3] || row.claimed || row.outcome) return { rows: [] };
+                    row.claimed = true;
+                    return { rows: [{ id }] };
+                }
+                if (q.startsWith('UPDATE telegram_booking_retries SET outcome=')) {
+                    const row = state.retries.get(id);
+                    assert.ok(row.claimed && !row.outcome && row.epoch === params[5]);
+                    Object.assign(row,{ claimed: false, outcome: params[1], attempt: params[2], messageId: params[4] });
+                    return { rows: [{ id }] };
+                }
                 state.dbQueries.push({ sql: String(sql), params });
                 throw new Error('Unexpected real DB query in telegram retry queue test');
             }
@@ -147,7 +172,10 @@ function loadTelegram() {
 }
 
 function makeReadyItem(overrides = {}) {
+    const id = require('node:crypto').randomUUID();
+    state.retries.set(id,{ epoch, attempt: overrides.attempt || 0, claimed: false });
     return {
+        id, epoch,
         chatId: overrides.chatId || '12345',
         text: overrides.text || 'Retry message',
         bookingId: overrides.bookingId || 42,
@@ -202,15 +230,16 @@ describe('Telegram retry queue runtime contract', () => {
         assert.deepEqual(telegram.__retryQueueTestHooks.getSnapshot(), []);
     });
 
-    it('enqueues failed notifications with retry metadata without logging secrets', () => {
+    it('enqueues failed notifications with retry metadata without logging secrets', async () => {
         const telegram = loadTelegram();
         telegram.__retryQueueTestHooks.reset();
         Date.now = () => 5000;
 
-        telegram.__retryQueueTestHooks.enqueue('12345', 'Retry text', 77, 'park');
+        await telegram.__retryQueueTestHooks.enqueue('12345', 'Retry text', 77, 'park');
 
         const snapshot = telegram.__retryQueueTestHooks.getSnapshot();
         assert.equal(snapshot.length, 1);
+        assert.equal(state.retries.get(snapshot[0].id).epoch,epoch);
         assert.equal(snapshot[0].chatId, '12345');
         assert.equal(snapshot[0].text, 'Retry text');
         assert.equal(snapshot[0].bookingId, 77);
@@ -235,7 +264,7 @@ describe('Telegram retry queue runtime contract', () => {
         });
 
         assert.deepEqual(summary, { skipped: false, processed: 1, succeeded: 1, failed: 0, dropped: 0 });
-        assert.deepEqual(state.sends, [{ chatId: '12345', text: 'Retry message', options: { company: 'event_genix', standardNotice: true, retries: 1 } }]);
+        assert.deepEqual(state.sends, [{ chatId: '12345', text: 'Retry message', options: { company: 'event_genix', standardNotice: true, retries: 1, queueEpoch: epoch } }]);
         assert.equal(state.updates.length, 1);
         assert.equal(state.updates[0].messageId, 9001);
         assert.equal(state.updates[0].bookingId, 77);
@@ -371,11 +400,13 @@ describe('Telegram retry queue runtime contract', () => {
         assert.deepEqual(telegram.__retryQueueTestHooks.getSnapshot(), []);
     });
 
-    it('documents that telegramRetryQueue remains in-memory and non-durable across restarts', () => {
+    it('documents durable receipts and in-memory timers held across restarts', () => {
         const doc = fs.readFileSync(path.join(__dirname, '..', 'docs', 'SCHEDULER_SURFACE.md'), 'utf8');
 
         assert.match(doc, /`telegramRetryQueue`/);
         assert.match(doc, /in-memory/i);
+        assert.match(doc, /durable retry\s+receipts/i);
+        assert.match(doc, /restart holds earlier rows/i);
         assert.match(doc, /restart/i);
         assert.match(doc, /multi-instance/i);
     });

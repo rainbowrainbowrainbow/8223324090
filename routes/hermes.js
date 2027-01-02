@@ -2,6 +2,7 @@
 
 const express = require('express');
 const { pool } = require('../db');
+const { observeQueueWorker } = require('../services/telegramWork');
 const {
     HERMES_INTEGRATION_ID,
     hermesAuth,
@@ -2843,8 +2844,7 @@ function createHermesRouter(options = {}) {
 
     router.get('/notification-outbox', async (req, res) => {
         try {
-            const result = await listNotificationOutboxEvents(req.query || {}, { pool: query });
-            return res.json({
+            const deliver = result => res.json({
                 success: true,
                 items: result.events.map(toNotificationOutboxApiEvent),
                 pagination: result.pagination,
@@ -2854,7 +2854,12 @@ function createHermesRouter(options = {}) {
                     projection: 'notification_outbox.list'
                 }
             });
+            const result = await listNotificationOutboxEvents(req.query || {}, { pool: query, workerEpoch: observeQueueWorker(req.get('x-telegram-queue-epoch')), deliver });
+            if (res.headersSent) return;
+            if (result.events.length) throw new Error('Missing list handoff');
+            return deliver(result);
         } catch (err) {
+            if (res.headersSent) return;
             return sendNotificationOutboxError(
                 res,
                 err,
@@ -2903,15 +2908,18 @@ function createHermesRouter(options = {}) {
 
     router.get('/notification-outbox/:eventId', async (req, res) => {
         try {
-            const event = await findNotificationOutboxEventByEventId(req.params.eventId, { pool: query });
-            if (!event) {
-                return sendHermesError(res, 404, 'OUTBOX_EVENT_NOT_FOUND', 'notification_outbox event was not found');
-            }
-            return res.json({
+            const deliver = event => res.json({
                 success: true,
                 event: toNotificationOutboxApiEvent(event)
             });
+            const event = await findNotificationOutboxEventByEventId(req.params.eventId, { pool: query, workerEpoch: req.get('x-telegram-queue-epoch'), deliver });
+            if (res.headersSent) return;
+            if (!event) {
+                return sendHermesError(res, 404, 'OUTBOX_EVENT_NOT_FOUND', 'notification_outbox event was not found');
+            }
+            throw new Error('Missing detail handoff');
         } catch (err) {
+            if (res.headersSent) return;
             return sendNotificationOutboxError(
                 res,
                 err,
@@ -2923,8 +2931,7 @@ function createHermesRouter(options = {}) {
 
     router.post('/notification-outbox/:eventId/claim', async (req, res) => {
         try {
-            const result = await claimNotificationOutboxEvent(req.params.eventId, req.body || {}, { pool: query });
-            return res.json({
+            const deliver = result => res.json({
                 success: true,
                 claimed: result.claimed === true,
                 event: toNotificationOutboxApiEvent(result.event),
@@ -2933,7 +2940,13 @@ function createHermesRouter(options = {}) {
                     lockSeconds: result.lockSeconds
                 }
             });
+            await claimNotificationOutboxEvent(req.params.eventId, req.body || {}, {
+                pool: query, workerEpoch: observeQueueWorker(req.get('x-telegram-queue-epoch')), deliver
+            });
+            if (res.headersSent) return;
+            throw new Error('Missing claim handoff');
         } catch (err) {
+            if (res.headersSent) return;
             return sendNotificationOutboxError(
                 res,
                 err,
@@ -2990,7 +3003,7 @@ function createHermesRouter(options = {}) {
 
     router.post('/notification-outbox/:eventId/skip', async (req, res) => {
         try {
-            const result = await skipNotificationOutboxEvent(req.params.eventId, req.body || {}, { pool: query });
+            const result = await skipNotificationOutboxEvent(req.params.eventId, req.body || {}, { pool: query, workerEpoch: observeQueueWorker(req.get('x-telegram-queue-epoch')) });
             return res.json({
                 success: true,
                 alreadySkipped: result.alreadySkipped === true,

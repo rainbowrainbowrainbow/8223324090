@@ -9,6 +9,8 @@ const { buildParkScheduleSupervisorMatch } = require('./parkScheduleTaskControl'
 const { isActiveTaskForHermesOutbox } = require('./notificationOutbox');
 const { canonicalTaskDue } = require('./taskReschedule');
 
+const { currentQueueWorker, startQueueHandoff } = require('./telegramWork');
+
 const eligible = `FROM telegram_crm_bindings b
     JOIN users u ON u.id = b.user_id
     JOIN telegram_crm_settings s ON s.singleton AND s.mode IN ('read', 'write')
@@ -22,21 +24,39 @@ const supportedResults = new Map([
 ]);
 
 function createTelegramCrmNotifications({ pool, identity, actorContext = defaultActorContext }) {
-    async function recipients() {
-        const { rows } = await pool.query(`SELECT b.user_id AS "userId",
-            b.telegram_user_id::text AS "telegramId", b.version::text AS "bindingVersion"
-            ${eligible} ORDER BY b.user_id`);
-        return { recipients: rows };
+    async function recipients(epoch, deliver) {
+        const empty = { recipients: [] };
+        let result = empty;
+        await startQueueHandoff(pool, epoch, async client => {
+            const { rows } = await client.query(`SELECT b.user_id AS "userId",
+                b.telegram_user_id::text AS "telegramId", b.version::text AS "bindingVersion"
+                ${eligible} AND EXISTS (
+                    SELECT 1 FROM telegram_crm_delivery_outbox o JOIN tasks t ON t.id=o.task_id
+                    WHERE o.owner_user_id=b.user_id AND o.queue_company=t.business_context
+                    AND o.status IN ('pending','retry','sending') AND o.queue_epoch=$1
+                    AND telegram_queue_open(o.queue_company,o.queue_epoch)
+                ) ORDER BY b.user_id`, [epoch]);
+            return { recipients: rows };
+        }, payload => {
+            result = payload;
+            if (deliver) deliver(payload);
+        });
+        return currentQueueWorker(epoch) ? result : empty;
     }
 
-    async function claim(leaseId, completionEvents = false, cancellationEvents = false) {
+    async function claim(leaseId, completionEvents = false, cancellationEvents = false, epoch, deliver) {
         if (typeof leaseId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(leaseId)) {
             throw failure(400, 'TELEGRAM_DELIVERY_LEASE_INVALID', 'Invalid Telegram delivery lease');
         }
+        // Even a repeated lease must not hand a payload back to the worker.
+        // finish() still accepts the result of a send already attempted.
+        if (!currentQueueWorker(epoch)) return { event: null };
         await pool.query(`UPDATE telegram_crm_delivery_outbox
             SET status='uncertain', reason='lease_expired', finished_at=NOW()
-            WHERE status='sending' AND lease_expires_at <= NOW()`);
-        return transaction(pool, async client => {
+            WHERE status='sending' AND lease_expires_at <= NOW()
+              AND queue_epoch=$1 AND telegram_queue_open(queue_company,queue_epoch)`, [epoch]);
+        let company;
+        const result = await transaction(pool, async client => {
             // Serialize retries of the same claim token. The caller retries a
             // lost CRM response before it attempts any Telegram request.
             await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 419))', [leaseId]);
@@ -45,13 +65,16 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
             if (previous && (previous.status !== 'sending' || !previous.valid)) return { event: null };
             const { rows: [event] } = await client.query(`SELECT *, created_at < NOW() - INTERVAL '24 hours' AS expired
                 FROM telegram_crm_delivery_outbox
-                WHERE (($1::bigint IS NULL AND status IN ('pending', 'retry') AND available_at <= NOW())
+                WHERE queue_epoch=$5 AND telegram_queue_open(queue_company,queue_epoch)
+                  AND EXISTS (SELECT 1 FROM tasks scope WHERE scope.id=telegram_crm_delivery_outbox.task_id
+                              AND scope.business_context=telegram_crm_delivery_outbox.queue_company)
+                  AND (($1::bigint IS NULL AND status IN ('pending', 'retry') AND available_at <= NOW())
                    OR (id=$1 AND status='sending' AND lease_id=$2 AND lease_expires_at > NOW()))
                   AND (event_kind = 'assignment' OR ($3::boolean AND event_kind = 'completion')
                        OR ($4::boolean AND event_kind = 'cancellation'))
                 ORDER BY available_at, id LIMIT 1 FOR UPDATE SKIP LOCKED`,
-            [previous?.id || null, leaseId, completionEvents, cancellationEvents]);
-            if (!event) return { event: null };
+            [previous?.id || null, leaseId, completionEvents, cancellationEvents, epoch]);
+            if (!event || event.queue_epoch !== epoch || !event.queue_company) return { event: null };
 
             const finish = async (status, reason) => {
                 await client.query(`UPDATE telegram_crm_delivery_outbox
@@ -95,6 +118,7 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
                       AND later.owner_user_id=event.owner_user_id
                       AND later.assignment_role=event.assignment_role))`,
             [event.task_id, event.id]);
+            if (task && task.business_context !== event.queue_company) return { event: null };
             const isPrimary = Number(task?.owner_user_id) === event.owner_user_id;
             const isObserver = event.assignment_role === 'observer';
             const recipientStillAssigned = isObserver
@@ -139,10 +163,17 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
                 }
             }
 
-            if (!previous) await client.query(`UPDATE telegram_crm_delivery_outbox
+            if (!currentQueueWorker(epoch)) return { event: null };
+            if (!previous) {
+                const issued = await client.query(`UPDATE telegram_crm_delivery_outbox
                 SET status='sending', attempts=attempts+1, lease_id=$2,
                     lease_expires_at=NOW() + INTERVAL '2 minutes'
-                WHERE id=$1`, [event.id, leaseId]);
+                WHERE id=$1 AND queue_epoch=$3 AND telegram_queue_open(queue_company,queue_epoch)
+                RETURNING id`, [event.id, leaseId, epoch]);
+                if (issued.rowCount !== 1) return { event: null };
+            }
+            if (!currentQueueWorker(epoch)) return { event: null };
+            company = event.queue_company;
             const envelope = {
                 id: String(event.id), leaseId, taskId: event.task_id, telegramId: recipient.destination,
                 bindingVersion: String(event.binding_version), createdAt: event.created_at, kind: event.event_kind
@@ -166,6 +197,20 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
                 }
             } };
         });
+        if (!result.event) return result;
+        // Re-read the committed lease. A revoked process, replaced lease or
+        // closed company cannot hand off data, including a repeated claim.
+        const issued = await startQueueHandoff(pool, epoch, async client => {
+            const { rows } = await client.query(`SELECT o.id FROM telegram_crm_delivery_outbox o
+                JOIN tasks t ON t.id=o.task_id AND t.business_context=o.queue_company
+                WHERE o.id=$1 AND o.lease_id=$2 AND o.status='sending'
+                  AND o.lease_expires_at > clock_timestamp()
+                  AND o.queue_company=$3 AND o.queue_epoch=$4
+                  AND telegram_queue_open(o.queue_company,o.queue_epoch)
+                FOR SHARE OF o`, [result.event.id, leaseId, company, epoch]);
+            return rows.length === 1 && String(rows[0].id) === result.event.id;
+        }, () => { if (deliver) deliver(result); });
+        return issued && currentQueueWorker(epoch) ? result : { event: null };
     }
 
     async function finish(id, input = {}) {

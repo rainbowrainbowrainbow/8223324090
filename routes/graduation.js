@@ -3,10 +3,35 @@
  * Конструктор випускного: послуги, пакети, кошики, КП
  */
 const router = require('express').Router();
-const { pool } = require('../db');
-const { canUseAction, requireAction, requirePageCapability } = require('../middleware/auth');
-const { validateBookingWithinWorkingHours } = require('../services/booking');
-const { canonicalizeBookingRoomResource } = require('../services/timelineResources');
+const { createHash } = require('node:crypto');
+const { pool, generateBookingNumber } = require('../db');
+const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
+const { canUseAction, requireAction, requirePageCapability, pageCapabilityDecision } = require('../middleware/auth');
+const {
+    BANQUET_SERVICE_LINE_ID,
+    validateBookingWithinWorkingHours,
+    validateDate,
+    validateTime,
+    minutesToTime,
+    getKyivDateStr,
+    getKyivTimeStr,
+    getAnimatorTimelineLines,
+    lockBookingConflictResources,
+    checkServerConflicts,
+    checkRoomConflict,
+    mapBookingRowWithVersion
+} = require('../services/booking');
+const { canonicalizeBookingRoomResource, timelineResourceAvailability } = require('../services/timelineResources');
+const { insertHistory } = require('../services/historyLog');
+const {
+    IDEMPOTENCY_KEY_CONFLICT,
+    claimHermesIdempotencyKey,
+    storeHermesIdempotencyResponse,
+    stableJsonStringify
+} = require('../services/hermesIdempotency');
+const { broadcastBookingEvent } = require('../services/websocket');
+const { publishInTransaction } = require('../services/eventBus');
+const { processBookingAutomation } = require('../services/bookingAutomation');
 const { createLogger } = require('../utils/logger');
 const {
     isFinancialFieldKey,
@@ -17,10 +42,21 @@ const {
     DEFAULT_DIPLOMA_TEMPLATE,
     toCamelTemplate,
     normalizeChildInput,
+    CHILD_LIMITS,
+    childInputIssues,
+    childNameKey,
+    repeatedChildNames,
     normalizeDiplomaWordingMode,
     mapChildRow,
+    printableLabel,
+    keepsAutoWish,
     pickWish,
+    ROSTER_MAX_ROWS,
     parseRosterImport,
+    markRosterMatches,
+    countText,
+    rosterTable,
+    ROSTER_EXPORT_COLUMNS,
     buildDiplomaDocument,
     buildDiplomaPdfBuffer,
     buildRosterPrintSheet,
@@ -183,7 +219,7 @@ function graduationBookingConversionStatus(businessContext = DEFAULT_BUSINESS_CO
         supported: false,
         businessContext: entry.key,
         code: GRADUATION_BOOKING_CONTEXT_UNSUPPORTED,
-        error: 'Graduation booking conversion is available only for Event Genix until resource mapping is configured for this business'
+        error: 'Забронювати випускний із кошика поки можна лише в парку: для цієї компанії ще не налаштовано кімнати.'
     };
 }
 
@@ -268,6 +304,38 @@ async function syncGraduationOpsSafe(quoteId, actor, reason = 'route', businessC
     }
 }
 
+/** An answer that stops a change: everything written before it is rolled back and the manager reads the reason. */
+class GraduationRefusal extends Error {
+    constructor(status, code, error, extra = {}) {
+        super(error);
+        this.status = status;
+        this.body = { success: false, code, error, ...extra };
+        // Pages read `details`: the field to correct is there as well.
+        if (extra.field) this.body.details = { ...extra.details, field: extra.field };
+    }
+}
+
+function sendGraduationFailure(res, err, title) {
+    if (err instanceof GraduationRefusal) return res.status(err.status).json(err.body);
+    log.error(title, err);
+    return res.status(500).json({ success: false, error: 'Не вдалося завершити дію, зміни не збережено. Спробуйте ще раз.' });
+}
+
+async function inGraduationTransaction(work) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+    } catch (err) {
+        await client.query('ROLLBACK').catch(rollbackError => log.error('Graduation rollback failed', rollbackError));
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
 function mapServiceRow(row) {
     return {
         id: row.id,
@@ -336,11 +404,11 @@ function mapChildPackRow(row, childrenCountOverride = null) {
     return {
         id: row.id,
         name: row.name,
-        institutionLabel: row.institution_label,
+        institutionLabel: printableLabel(row.institution_label) || null,
         schoolName: row.school_name,
         classLabel: row.class_label,
         groupLabel: row.group_label,
-        diplomaContextText: row.diploma_context_text,
+        diplomaContextText: printableLabel(row.diploma_context_text) || null,
         wordingMode: row.wording_mode || 'standard',
         note: row.note,
         graduationQuoteId: row.graduation_quote_id,
@@ -364,7 +432,7 @@ function childPackContextText(pack) {
         [pack.schoolName || pack.school_name, pack.classLabel || pack.class_label, pack.groupLabel || pack.group_label].filter(Boolean).join(' '),
         pack.name
     ];
-    return String(candidates.find(value => String(value || '').trim()) || '').trim();
+    return candidates.map(printableLabel).find(Boolean) || '';
 }
 
 function routeTimeToMinutes(value) {
@@ -398,15 +466,17 @@ function normalizeChildPackInput(body = {}, fallback = {}) {
     const groupLabel = String(src.groupLabel ?? src.group_label ?? '').trim();
     const labelFromParts = [schoolName, classLabel, groupLabel].filter(Boolean).join(' ').trim();
     const name = String(src.name ?? src.title ?? src.institutionLabel ?? src.institution_label ?? fallback.name ?? labelFromParts ?? '').trim();
-    const institutionLabel = String(src.institutionLabel ?? src.institution_label ?? labelFromParts ?? name ?? '').trim();
-    const diplomaContextText = String(src.diplomaContextText ?? src.diploma_context_text ?? institutionLabel ?? name ?? '').trim();
+    // The number of a quote names the list for the staff and is never offered for printing.
+    const ownName = printableLabel(name);
+    const institutionLabel = String(src.institutionLabel ?? src.institution_label ?? labelFromParts ?? ownName ?? '').trim();
+    const diplomaContextText = String(src.diplomaContextText ?? src.diploma_context_text ?? institutionLabel ?? ownName ?? '').trim();
     return {
         name: name || diplomaContextText || fallback.name || 'Graduation list',
-        institutionLabel: institutionLabel || diplomaContextText || name || null,
+        institutionLabel: institutionLabel || diplomaContextText || ownName || null,
         schoolName: schoolName || null,
         classLabel: classLabel || null,
         groupLabel: groupLabel || null,
-        diplomaContextText: diplomaContextText || institutionLabel || name || null,
+        diplomaContextText: diplomaContextText || institutionLabel || ownName || null,
         wordingMode: normalizeDiplomaWordingMode(src.wordingMode || src.wording_mode),
         note: String(src.note ?? '').trim() || null
     };
@@ -432,8 +502,68 @@ async function getQuoteRow(db, id, businessContext = DEFAULT_BUSINESS_CONTEXT) {
     return result.rows[0] || null;
 }
 
+const isRowId = value => /^[1-9]\d{0,9}$/.test(String(value)) && Number(value) <= 2147483647;
+
+/** One request changes a quote at a time: the next one waits here and then sees the saved result. */
+async function lockQuoteRow(client, id, businessContext) {
+    const result = isRowId(id) ? await client.query(
+        `SELECT * FROM graduation_quotes
+         WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+         FOR UPDATE`,
+        [id, businessContext]
+    ) : { rows: [] };
+    if (result.rows[0]) return result.rows[0];
+    throw new GraduationRefusal(404, 'graduation_quote_not_found', 'Кошик не знайдено. Оновіть список.');
+}
+
+/** Bookings of these quotes by booking id: the state of a quote is read from its booking, never guessed. */
+async function loadQuoteBookings(db, quotes, businessContext) {
+    const ids = quotes.map(quote => quote.booking_id).filter(Boolean);
+    if (!ids.length) return new Map();
+    const result = await db.query(
+        `SELECT id, date, time, duration, room, room_resource_id, line_id, status FROM bookings
+         WHERE id = ANY($1::text[]) AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        [ids, businessContext]
+    );
+    return new Map(result.rows.map(row => [row.id, row]));
+}
+
+function isActiveQuoteBooking(booking) {
+    return Boolean(booking) && String(booking.status || 'confirmed').trim().toLowerCase() !== 'cancelled';
+}
+
+function mapQuoteBooking(quote, booking) {
+    if (!quote.booking_id) return null;
+    if (!booking) return { id: quote.booking_id, status: 'missing' };
+    return {
+        id: booking.id,
+        status: String(booking.status || 'confirmed').trim().toLowerCase(),
+        date: booking.date,
+        time: booking.time,
+        duration: booking.duration,
+        room: booking.room || null
+    };
+}
+
+function quoteAlreadyBooked(booking) {
+    const date = String(booking.date || '').split('-').reverse().join('.');
+    return new GraduationRefusal(409, 'graduation_quote_already_booked',
+        `Цей кошик уже заброньовано: ${booking.id}, ${date} о ${booking.time}. Змінюйте умови в бронюванні або створіть копію кошика.`,
+        { details: { bookingId: booking.id, date: booking.date, time: booking.time, room: booking.room || null } });
+}
+
+/** The change belongs to the state that the manager has on the screen, not to whatever is saved now. */
+function assertVersion(row, updatedAt, code, message) {
+    if (updatedAt === undefined || updatedAt === null || updatedAt === '') return;
+    if (new Date(updatedAt).getTime() === new Date(row.updated_at).getTime()) return;
+    throw new GraduationRefusal(409, code, message, { details: { updatedAt: row.updated_at } });
+}
+
+const assertQuoteVersion = (quote, updatedAt) => assertVersion(quote, updatedAt, 'graduation_quote_changed',
+    'Кошик уже змінили в іншому вікні. Відкрийте його чинну версію або збережіть свою копію.');
+
 async function getChildPackById(db, id, businessContext = DEFAULT_BUSINESS_CONTEXT) {
-    if (!id) return null;
+    if (!isRowId(id)) return null;
     const params = [id];
     const contextCondition = pushGraduationContextCondition(params, businessContext, 'p');
     const result = await db.query(
@@ -484,16 +614,18 @@ async function linkPackToQuote(db, packId, quoteId, { bookingId = null, business
     if (!pack) return null;
     await db.query(
         `UPDATE graduation_quotes
-         SET child_pack_id = $1, diploma_context_locked = true, updated_at = NOW()
+         SET child_pack_id = $1, diploma_context_locked = true
          WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
         [packId, quoteId, businessContext]
     );
+    // Only what is not linked yet: an untouched list and its children keep their version.
     await db.query(
         `UPDATE graduation_child_packs
          SET graduation_quote_id = COALESCE(graduation_quote_id, $1),
              booking_id = COALESCE($2, booking_id),
              updated_at = NOW()
-         WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
+         WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4
+           AND (graduation_quote_id IS NULL OR booking_id IS DISTINCT FROM COALESCE($2, booking_id))`,
         [quoteId, bookingId, packId, businessContext]
     );
     await db.query(
@@ -513,7 +645,8 @@ async function linkPackToQuote(db, packId, quoteId, { bookingId = null, business
              booking_id = COALESCE($2, booking_id),
              updated_at = NOW()
          WHERE child_pack_id = $3
-           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
+           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4
+           AND (graduation_quote_id IS NULL OR booking_id IS DISTINCT FROM COALESCE($2, booking_id))`,
         [quoteId, bookingId, packId, businessContext]
     );
     return getChildPackById(db, packId, businessContext);
@@ -535,7 +668,7 @@ async function ensureQuoteChildPack(db, quote, body = {}, username = null, busin
     });
     await db.query(
         `UPDATE graduation_quotes
-         SET child_pack_id = $1, diploma_context_locked = true, updated_at = NOW()
+         SET child_pack_id = $1, diploma_context_locked = true
          WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
         [created.id, quote.id, businessContext]
     );
@@ -561,6 +694,12 @@ async function loadQuoteChildPack(db, quote, businessContext = quote?.business_c
     return existing.rows[0] || null;
 }
 
+/** A DATE column is parsed as local midnight; the calendar day itself is what matters. */
+function graduationDateText(value) {
+    if (!(value instanceof Date)) return value;
+    return [value.getFullYear(), value.getMonth() + 1, value.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+}
+
 function mapQuoteRow(row, childPack = null) {
     const pack = childPack ? mapChildPackRow(childPack) : null;
     return {
@@ -578,7 +717,7 @@ function mapQuoteRow(row, childPack = null) {
         profitMargin: row.profit_margin,
         status: row.status,
         bookingId: row.booking_id,
-        eventDate: row.event_date,
+        eventDate: graduationDateText(row.event_date),
         eventStartTime: row.event_start_time,
         eventEndTime: row.event_end_time,
         eventTimeMode: row.event_time_mode,
@@ -649,7 +788,7 @@ async function requireGraduationPackageReference(packageId, businessContext, res
     if (result.rows.length > 0) return true;
     res.status(400).json({
         success: false,
-        error: 'Package is not available in this business context',
+        error: 'Цього пакета немає в каталозі компанії. Виберіть інший пакет.',
         code: 'graduation_package_context_mismatch'
     });
     return false;
@@ -669,25 +808,32 @@ async function requireGraduationServiceReferences(selectedServices, businessCont
     if (missing.length === 0) return true;
     res.status(400).json({
         success: false,
-        error: 'One or more services are not available in this business context',
+        error: 'Деяких послуг кошика немає в каталозі компанії. Приберіть їх і збережіть ще раз.',
         code: 'graduation_service_context_mismatch',
         details: { serviceIds: missing }
     });
     return false;
 }
 
-async function requireGraduationCustomerReference(customerId, businessContext, res) {
-    if (!customerId) return true;
-    const result = await pool.query(
-        `SELECT id FROM customers
+/** Only an active card of this business can be linked; an archived one is never picked up again. */
+async function loadActiveGraduationCustomer(db, customerId, businessContext) {
+    if (!isRowId(customerId)) return null;
+    const result = await db.query(
+        `SELECT id, name FROM customers
          WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+           AND archived_at IS NULL
          LIMIT 1`,
         [customerId, businessContext]
     );
-    if (result.rows.length > 0) return true;
+    return result.rows[0] || null;
+}
+
+async function requireGraduationCustomerReference(customerId, businessContext, res) {
+    if (!customerId || await loadActiveGraduationCustomer(pool, customerId, businessContext)) return true;
     res.status(400).json({
         success: false,
-        error: 'Customer is not available in this business context',
+        field: 'customerId',
+        error: 'Клієнта не знайдено або його картку архівовано. Виберіть клієнта зі списку.',
         code: 'graduation_customer_context_mismatch'
     });
     return false;
@@ -708,6 +854,37 @@ async function requireGraduationBookingReference(bookingId, businessContext, res
         code: 'graduation_booking_context_mismatch'
     });
     return false;
+}
+
+function quoteInputIssue(input, create = false) {
+    const has = key => Object.prototype.hasOwnProperty.call(input, key);
+    if ((create || has('kidsCount')) && (!Number.isSafeInteger(input.kidsCount) || input.kidsCount < 1 || input.kidsCount > 99)) {
+        return ['kidsCount', 'Кількість дітей має бути цілим числом від 1 до 99'];
+    }
+    if (has('discountPercent') && (!Number.isFinite(input.discountPercent) || input.discountPercent < 0 || input.discountPercent > 100)) {
+        return ['discountPercent', 'Знижка має бути від 0 до 100%'];
+    }
+    for (const key of ['totalPerChild', 'totalAll', 'totalCost', 'totalProfit', 'profitMargin']) {
+        if (has(key) && (!Number.isFinite(input[key]) || (input[key] < 0 && !['totalProfit', 'profitMargin'].includes(key)))) {
+            return [key, 'Перевірте суму та склад послуг'];
+        }
+    }
+    if (has('selectedServices')) {
+        if (!Array.isArray(input.selectedServices)) return ['selectedServices', 'Потрібен перелік послуг'];
+        for (const item of input.selectedServices) {
+            const id = item?.serviceId ?? item?.service_id ?? item?.id ?? item;
+            if (!['number', 'string'].includes(typeof id) || !/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) {
+                return ['selectedServices', 'Перевірте вибрані послуги'];
+            }
+            for (const field of ['price', 'overridePrice', 'override_price']) {
+                if (Object.hasOwn(item, field) && !(field !== 'price' && item[field] === null)
+                    && (!Number.isFinite(item[field]) || item[field] < 0)) {
+                    return ['selectedServices', 'Ціна послуги має бути невід’ємним числом'];
+                }
+            }
+        }
+    }
+    return null;
 }
 
 async function requireGraduationQuoteReferences(body, businessContext, res) {
@@ -1003,59 +1180,122 @@ router.get('/packages/:slug', async (req, res) => {
     }
 });
 
+/** The key of one saving: a repeat gives the first result, the same key with other content is refused. */
+function graduationReceipt(req, businessContext, kind, extra = {}) {
+    const { requestId, ...content } = req.body || {};
+    if (requestId === undefined || requestId === null) return null;
+    if (typeof requestId !== 'string' || !/^[\w.-]{8,128}$/.test(requestId)) {
+        throw new GraduationRefusal(400, 'graduation_request_invalid', 'Оновіть сторінку й збережіть ще раз.');
+    }
+    const hash = value => createHash('sha256').update(value).digest('hex');
+    return {
+        integrationId: `${kind}:` + hash(JSON.stringify([businessContext, req.user.id ?? req.user.username])),
+        idempotencyKey: requestId,
+        requestHash: hash(stableJsonStringify({ ...content, ...extra }))
+    };
+}
+
+/** The first result of a repeated request, or null when this request is the first one. */
+async function claimGraduationReceipt(client, receipt, conflictText) {
+    if (!receipt) return null;
+    try {
+        const claim = await claimHermesIdempotencyKey({ ...receipt, pool: client });
+        return claim.state === 'replay' ? claim.record.response_body : null;
+    } catch (err) {
+        if (err.code !== IDEMPOTENCY_KEY_CONFLICT) throw err;
+        throw new GraduationRefusal(409, 'graduation_request_conflict', conflictText);
+    }
+}
+
+async function storeGraduationReceipt(client, receipt, responseBody) {
+    if (receipt && !await storeHermesIdempotencyResponse({ ...receipt, pool: client, responseStatus: 201, responseBody })) {
+        throw new Error('Graduation receipt is missing');
+    }
+}
+
+/** The next free number of this company and year. Saved numbers never change, a removed quote leaves its gap. */
+async function nextGraduationQuoteNumber(client, businessContext) {
+    const prefix = `GRAD-${getKyivDateStr().slice(0, 4)}-`;
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', ['graduation-quote-number', businessContext + ':' + prefix]);
+    const { rows } = await client.query(
+        `SELECT COALESCE(MAX(SUBSTRING(quote_number FROM '^GRAD-[0-9]{4}-([0-9]{1,9})$')::int), 0) AS last
+         FROM graduation_quotes
+         WHERE quote_number LIKE $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        [prefix + '%', businessContext]
+    );
+    return prefix + String(rows[0].last + 1).padStart(3, '0');
+}
+
+async function createGraduationQuote(client, body, receipt, user, businessContext) {
+    const first = await claimGraduationReceipt(client, receipt, 'Цей кошик уже збережено з іншими умовами. Відкрийте список кошиків і перевірте його.');
+    if (first) {
+        const quote = await getQuoteRow(client, first.id, businessContext);
+        if (!quote) throw new GraduationRefusal(409, 'graduation_quote_not_found', 'Цей кошик уже вилучено. Створіть новий.');
+        return { quote, pack: await loadQuoteChildPack(client, quote, businessContext), replayed: true };
+    }
+    const quoteNumber = await nextGraduationQuoteNumber(client, businessContext);
+    const result = await client.query(
+        `INSERT INTO graduation_quotes
+            (quote_number, customer_id, kids_count, discount_percent, selected_services,
+             package_id, total_per_child, total_all, total_cost, total_profit,
+             profit_margin, notes, created_by, event_date, event_start_time, event_end_time,
+             event_time_mode, service_timing, business_context)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+        [quoteNumber, body.customerId || null, body.kidsCount, body.discountPercent || 0,
+         JSON.stringify(body.selectedServices || []), body.packageId || null,
+         body.totalPerChild || 0, body.totalAll || 0, body.totalCost || 0, body.totalProfit || 0,
+         body.profitMargin || 0, body.notes || null, user.username, body.eventDate || null,
+         body.eventStartTime || null, body.eventEndTime || null,
+         ['manual', 'preset', 'floating'].includes(body.eventTimeMode) ? body.eventTimeMode : 'floating',
+         JSON.stringify(Array.isArray(body.serviceTiming) ? body.serviceTiming : []), businessContext]
+    );
+    const pack = await ensureQuoteChildPack(client, result.rows[0], body, user.username, businessContext);
+    const quote = await getQuoteRow(client, result.rows[0].id, businessContext);
+    await storeGraduationReceipt(client, receipt, { id: quote.id });
+    return { quote, pack, replayed: false };
+}
+
 // POST /api/graduation/quotes — створити конфігурацію
 router.post('/quotes', requireGraduationWork, requireAction('view_revenue'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const { kidsCount, discountPercent, selectedServices, packageId, totalPerChild,
-                totalAll, totalCost, totalProfit, profitMargin, notes, customerId,
-                eventDate, eventStartTime, eventEndTime, eventTimeMode, serviceTiming } = req.body;
+        const body = req.body || {};
+        const issue = quoteInputIssue(body, true);
+        if (issue) throw new GraduationRefusal(400, 'graduation_quote_invalid', issue[1], { field: issue[0] });
+        const receipt = graduationReceipt(req, businessContext, 'graduation-quote');
+        if (!await requireGraduationQuoteReferences(body, businessContext, res)) return;
 
-        if (!kidsCount || kidsCount < 1) {
-            return res.status(400).json({ error: 'kidsCount is required (min 1)' });
+        const { quote, pack, replayed } = await inGraduationTransaction(client => (
+            createGraduationQuote(client, body, receipt, req.user, businessContext)
+        ));
+        let opsAutomation;
+        if (!replayed) {
+            log.info(`Quote ${quote.quote_number} created by ${req.user.username}`);
+            opsAutomation = await syncGraduationOpsSafe(quote.id, req.user, 'quote_create', businessContext);
         }
-        if (!await requireGraduationQuoteReferences(req.body, businessContext, res)) return;
-
-        // Generate quote number: GRAD-YYYY-NNN
-        const year = new Date().getFullYear();
-        const countResult = await pool.query(
-            `SELECT COUNT(*) FROM graduation_quotes
-             WHERE quote_number LIKE $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-            [`GRAD-${year}-%`, businessContext]
-        );
-        const seq = parseInt(countResult.rows[0].count) + 1;
-        const quoteNumber = `GRAD-${year}-${String(seq).padStart(3, '0')}`;
-
-        const result = await pool.query(
-            `INSERT INTO graduation_quotes
-                (quote_number, customer_id, kids_count, discount_percent, selected_services,
-                 package_id, total_per_child, total_all, total_cost, total_profit,
-                 profit_margin, notes, created_by, event_date, event_start_time, event_end_time,
-                 event_time_mode, service_timing, business_context)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
-            [quoteNumber, customerId || null, kidsCount, discountPercent || 0,
-             JSON.stringify(selectedServices || []), packageId || null,
-             totalPerChild || 0, totalAll || 0, totalCost || 0, totalProfit || 0,
-             profitMargin || 0, notes || null, req.user.username, eventDate || null,
-             eventStartTime || null, eventEndTime || null,
-             ['manual', 'preset', 'floating'].includes(eventTimeMode) ? eventTimeMode : 'floating',
-             JSON.stringify(Array.isArray(serviceTiming) ? serviceTiming : []), businessContext]
-        );
-
-        const pack = await ensureQuoteChildPack(pool, result.rows[0], req.body || {}, req.user.username, businessContext);
-        const quoteWithPack = await getQuoteRow(pool, result.rows[0].id, businessContext);
-        const opsAutomation = await syncGraduationOpsSafe(result.rows[0].id, req.user, 'quote_create', businessContext);
-
-        log.info(`Quote ${quoteNumber} created by ${req.user.username}`);
-        res.status(201).json({
-            ...mapQuoteRow(quoteWithPack || result.rows[0], pack),
-            opsAutomation
-        });
+        const [mapped] = await mapQuotesForPage([quote], new Map([[String(quote.child_pack_id), pack]]), req, businessContext);
+        res.status(replayed ? 200 : 201).json({ ...mapped, replayed, opsAutomation });
     } catch (err) {
-        log.error('Create quote error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendGraduationFailure(res, err, 'Create quote error');
     }
 });
+
+/** What the list shows next to a quote: its booking and, for people who work with customers, the customer's card. */
+async function mapQuotesForPage(rows, packs, req, businessContext) {
+    const bookings = await loadQuoteBookings(pool, rows, businessContext);
+    const customerIds = pageCapabilityDecision(req.user, '/customers', 'GET').allowed
+        ? [...new Set(rows.map(row => row.customer_id).filter(Boolean))] : [];
+    const customers = new Map(customerIds.length ? (await pool.query(
+        `SELECT id, name, archived_at FROM customers
+         WHERE id = ANY($1::int[]) AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        [customerIds, businessContext]
+    )).rows.map(row => [row.id, { id: row.id, name: row.name, archived: Boolean(row.archived_at) }]) : []);
+    return rows.map(row => ({
+        ...mapQuoteRow(row, packs.get(String(row.child_pack_id))),
+        booking: mapQuoteBooking(row, bookings.get(row.booking_id)),
+        customer: customers.get(row.customer_id) || null
+    }));
+}
 
 // GET /api/graduation/quotes — список збережених конфігурацій
 router.get('/quotes', requireGraduationWork, async (req, res) => {
@@ -1068,7 +1308,7 @@ router.get('/quotes', requireGraduationWork, async (req, res) => {
             query += ` AND status = $${params.length + 1}`;
             params.push(status);
         }
-        query += ' ORDER BY created_at DESC';
+        query += ' ORDER BY created_at DESC, id DESC';
         const result = await pool.query(query, params);
         const packIds = result.rows.map(row => row.child_pack_id).filter(Boolean);
         let packsById = new Map();
@@ -1085,10 +1325,7 @@ router.get('/quotes', requireGraduationWork, async (req, res) => {
             );
             packsById = new Map(packs.rows.map(row => [String(row.id), row]));
         }
-        const quotes = result.rows.map(row => (
-            mapQuoteRow(row, packsById.get(String(row.child_pack_id)))
-        ));
-        res.json(shapeGraduationRevenuePayload(quotes, req));
+        res.json(shapeGraduationRevenuePayload(await mapQuotesForPage(result.rows, packsById, req, businessContext), req));
     } catch (err) {
         log.error('List quotes error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -1099,31 +1336,54 @@ router.get('/quotes', requireGraduationWork, async (req, res) => {
 router.get('/quotes/:id', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const { id } = req.params;
-        const quote = await getQuoteRow(pool, id, businessContext);
-        if (!quote) {
-            return res.status(404).json({ error: 'Quote not found' });
-        }
+        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
+        if (!quote) return;
         const pack = await loadQuoteChildPack(pool, quote, businessContext);
-        res.json(shapeGraduationRevenuePayload(mapQuoteRow(quote, pack), req));
+        const [mapped] = await mapQuotesForPage([quote], new Map([[String(quote.child_pack_id), pack]]), req, businessContext);
+        res.json(shapeGraduationRevenuePayload(mapped, req));
     } catch (err) {
         log.error('Get quote error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
 
+function touchesQuoteComposition(body) {
+    return Object.keys(body).some(key => GRADUATION_QUOTE_FINANCIAL_MUTATION_KEYS.has(key));
+}
+
+function changesQuotePack(body) {
+    return Boolean(body.childPack || body.childPackId || body.child_pack_id || body.diplomaContextText || body.wordingMode);
+}
+
+/** The quote keeps its ID and number; a change based on an outdated screen is refused, never merged silently. */
+async function saveOpenedGraduationQuote(client, id, body, user, businessContext) {
+    const quote = await lockQuoteRow(client, id, businessContext);
+    const booking = (await loadQuoteBookings(client, [quote], businessContext)).get(quote.booking_id);
+    if (isActiveQuoteBooking(booking)) throw quoteAlreadyBooked(booking);
+    assertQuoteVersion(quote, body.updatedAt);
+    const update = buildGraduationQuoteUpdate(body, id, businessContext);
+    const saved = (await client.query(update.query, update.values)).rows[0];
+    if (!changesQuotePack(body)) return { saved, pack: await loadQuoteChildPack(client, saved, businessContext) };
+    const pack = await ensureQuoteChildPack(client, saved, body, user.username, businessContext);
+    return { saved: await getQuoteRow(client, id, businessContext), pack };
+}
+
 // PUT /api/graduation/quotes/:id — оновити конфігурацію
 router.put('/quotes/:id', requireGraduationWork, requireQuoteRevenueForFinancialMutation, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { id } = req.params;
-        const existing = await getQuoteRow(pool, id, businessContext);
-        if (!existing) {
-            return res.status(404).json({ error: 'Quote not found' });
-        }
+        const existing = await getGraduationQuoteOr404(id, res, businessContext);
+        if (!existing) return;
 
         const b = req.body || {};
-        if (!await requireGraduationQuoteReferences(b, businessContext, res)) return;
+        const issue = quoteInputIssue(b);
+        if (issue) throw new GraduationRefusal(400, 'graduation_quote_invalid', issue[1], { field: issue[0] });
+        // The saved customer may have been archived since: only a newly chosen one must be active.
+        const { customerId, customer_id: legacyCustomerId, ...references } = b;
+        const chosenCustomer = customerId || legacyCustomerId || null;
+        if (String(chosenCustomer) !== String(existing.customer_id)) references.customerId = chosenCustomer;
+        if (!await requireGraduationQuoteReferences(references, businessContext, res)) return;
         if (Object.prototype.hasOwnProperty.call(b, 'eventTimeMode')
             && b.eventTimeMode !== null
             && !['manual', 'preset', 'floating'].includes(b.eventTimeMode)) {
@@ -1134,25 +1394,25 @@ router.put('/quotes/:id', requireGraduationWork, requireQuoteRevenueForFinancial
             && !Array.isArray(b.serviceTiming)) {
             return res.status(400).json({ error: 'serviceTiming must be an array or null' });
         }
-        const update = buildGraduationQuoteUpdate(b, id, businessContext);
-        const result = await pool.query(update.query, update.values);
 
-        let pack = null;
-        if (b.childPack || b.childPackId || b.child_pack_id || b.diplomaContextText || b.wordingMode) {
-            pack = await ensureQuoteChildPack(pool, result.rows[0], b, req.user.username, businessContext);
+        let mapped;
+        if (b.updatedAt || existing.booking_id || touchesQuoteComposition(b) || changesQuotePack(b)) {
+            if (!b.updatedAt) {
+                throw new GraduationRefusal(409, 'graduation_quote_version_required', 'Відкрийте кошик ще раз: його чинна версія невідома.');
+            }
+            const { saved, pack } = await inGraduationTransaction(client => saveOpenedGraduationQuote(client, id, b, req.user, businessContext));
+            [mapped] = await mapQuotesForPage([saved], new Map([[String(saved.child_pack_id), pack]]), req, businessContext);
         } else {
-            pack = await loadQuoteChildPack(pool, result.rows[0], businessContext);
+            const update = buildGraduationQuoteUpdate(b, id, businessContext);
+            const saved = (await pool.query(update.query, update.values)).rows[0];
+            mapped = mapQuoteRow(saved, await loadQuoteChildPack(pool, saved, businessContext));
         }
 
         const opsAutomation = await syncGraduationOpsSafe(id, req.user, 'quote_update', businessContext);
         log.info(`Quote ${id} updated by ${req.user.username}`);
-        res.json(shapeGraduationRevenuePayload({
-            ...mapQuoteRow(result.rows[0], pack),
-            opsAutomation
-        }, req));
+        res.json(shapeGraduationRevenuePayload({ ...mapped, opsAutomation }, req));
     } catch (err) {
-        log.error('Update quote error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendGraduationFailure(res, err, 'Update quote error');
     }
 });
 
@@ -1161,192 +1421,429 @@ router.patch('/quotes/:id/status', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { id } = req.params;
-        const { status } = req.body;
+        const { status, updatedAt } = req.body || {};
         const validStatuses = ['draft', 'sent', 'approved', 'booked', 'cancelled'];
         if (!validStatuses.includes(status)) {
             return res.status(400).json({ error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` });
         }
 
-        const result = await pool.query(
-            `UPDATE graduation_quotes
-             SET status = $1, updated_at = NOW()
-             WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
-             RETURNING *`,
-            [status, id, businessContext]
-        );
-        if (result.rows.length === 0) {
-            return res.status(404).json({ error: 'Quote not found' });
-        }
+        const saved = await inGraduationTransaction(async client => {
+            const quote = await lockQuoteRow(client, id, businessContext);
+            const booking = (await loadQuoteBookings(client, [quote], businessContext)).get(quote.booking_id);
+            const booked = isActiveQuoteBooking(booking);
+            // A repeated click finds the wanted state already saved.
+            if (quote.status === status && (status !== 'booked' || booked)) return { quote, booking };
+            if (booked) throw quoteAlreadyBooked(booking);
+            if (status === 'booked') {
+                throw new GraduationRefusal(409, 'graduation_quote_needs_booking',
+                    'Статус «Заброньовано» з’являється разом із бронюванням. Скористайтеся кнопкою «Забронювати».');
+            }
+            assertQuoteVersion(quote, updatedAt);
+            const result = await client.query(
+                `UPDATE graduation_quotes
+                 SET status = $1, updated_at = NOW()
+                 WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
+                 RETURNING *`,
+                [status, quote.id, businessContext]
+            );
+            return { quote: result.rows[0], booking, changed: true };
+        });
 
-        log.info(`Quote ${id} status → ${status} by ${req.user.username}`);
-        const opsAutomation = await syncGraduationOpsSafe(id, req.user, 'quote_status', businessContext);
+        let opsAutomation;
+        if (saved.changed) {
+            log.info(`Quote ${id} status → ${status} by ${req.user.username}`);
+            opsAutomation = await syncGraduationOpsSafe(id, req.user, 'quote_status', businessContext);
+        }
         res.json(shapeGraduationRevenuePayload({
-            ...mapQuoteRow(result.rows[0]),
+            ...mapQuoteRow(saved.quote),
+            booking: mapQuoteBooking(saved.quote, saved.booking),
             opsAutomation
         }, req));
     } catch (err) {
-        log.error('Update quote status error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendGraduationFailure(res, err, 'Update quote status error');
     }
 });
+
+/** The saved programme: what really takes time, in the saved order and with the saved pauses. */
+async function loadGraduationProgram(db, quote) {
+    const timing = (Array.isArray(quote.service_timing) ? quote.service_timing : []).filter(Boolean);
+    const starts = [quote.event_start_time, ...timing.map(item => item.startTime)].map(routeTimeToMinutes).filter(value => value !== null);
+    const start = starts.length ? Math.min(...starts) : null;
+    const segments = await buildGraduationSegmentsForQuote(db, quote, timing, start === null ? null : minutesToTime(start));
+    return { timing, start, segments, duration: graduationSegmentExtent(segments) };
+}
+
+/** The whole programme moves to the chosen start. */
+function moveServiceTiming(program, eventStart) {
+    if (program.start === null) return program.timing;
+    const move = value => {
+        const minutes = routeTimeToMinutes(value);
+        return minutes === null ? null : minutesToTime(minutes - program.start + eventStart);
+    };
+    return program.timing.map(item => ({ ...item, startTime: move(item.startTime), endTime: move(item.endTime) }));
+}
+
+/** The time of the event, or a refusal that names the field to correct. Nothing is stretched or cut silently. */
+function planGraduationEvent(quote, program, input, businessContext) {
+    const refuse = (field, code, error, { status = 400, details } = {}) => {
+        throw new GraduationRefusal(status, code, error, { field, ...(details ? { details } : {}) });
+    };
+    const { date, time, endTime } = input;
+    if (!validateDate(date)) refuse('date', 'graduation_booking_date_invalid', 'Виберіть дату випускного.');
+    if (!validateTime(time)) refuse('time', 'graduation_booking_time_invalid', 'Вкажіть час початку.');
+    const start = routeTimeToMinutes(time);
+    const programEnd = start + program.duration;
+    if (programEnd >= 24 * 60) refuse('time', 'graduation_booking_time_invalid', 'Програма закінчиться після опівночі. Виберіть раніший початок.');
+
+    let end = endTime ? routeTimeToMinutes(endTime) : null;
+    if (endTime) {
+        if (end === null || end <= start) refuse('endTime', 'graduation_booking_end_invalid', 'Кінець має бути пізніше за початок.');
+        if (end < programEnd) {
+            refuse('endTime', 'graduation_booking_end_invalid',
+                `Програма триває до ${minutesToTime(programEnd)}. Поставте пізніший кінець або змініть склад кошика.`,
+                { details: { programEndTime: minutesToTime(programEnd) } });
+        }
+    } else {
+        const [from, to] = [quote.event_start_time, quote.event_end_time].map(routeTimeToMinutes);
+        const agreed = from !== null && to !== null && to > from ? to - from : 0;
+        if (!agreed && !program.duration) refuse('endTime', 'graduation_booking_end_invalid', 'Вкажіть кінець: у програмі немає послуг із тривалістю.');
+        end = start + Math.max(15, agreed, program.duration);
+        if (end >= 24 * 60) refuse('endTime', 'graduation_booking_end_invalid', 'Подія закінчиться після опівночі. Вкажіть інший кінець.');
+    }
+
+    const today = getKyivDateStr();
+    if (date < today && input.confirmedPastDate !== date) {
+        refuse('date', 'graduation_booking_past', 'Ця дата вже минула. Підтвердьте, що записуєте подію, яка відбулася.',
+            { status: 409, details: { confirmable: true } });
+    }
+    if (date === today && time < getKyivTimeStr()) {
+        refuse('time', 'graduation_booking_past', `Час ${time} сьогодні вже минув. Виберіть пізніший початок.`, { status: 409 });
+    }
+
+    const duration = end - start;
+    const workingHoursValidation = validateBookingWithinWorkingHours({ businessContext, date, time, duration }, { businessContext });
+    if (!workingHoursValidation.valid) {
+        const hours = workingHoursValidation.details?.workingHours;
+        refuse(hours && (time < hours.start || time > hours.end) ? 'time' : 'endTime',
+            workingHoursValidation.code || 'BOOKING_OUTSIDE_WORKING_HOURS',
+            hours
+                ? `Цього дня парк працює з ${hours.start} до ${hours.end}. Подія ${time}–${minutesToTime(end)} не вміщується.`
+                : 'Подія не вміщується в робочі години. Перевірте дату й час.',
+            { details: workingHoursValidation.details || null });
+    }
+    return { date, time, endTime: minutesToTime(end), start, duration };
+}
+
+function graduationBookingInput(source = {}) {
+    const text = value => (typeof value === 'string' ? value.trim() : '');
+    return {
+        date: text(source.date),
+        time: text(source.time),
+        endTime: text(source.endTime),
+        room: text(source.room) || null,
+        roomResourceId: text(source.roomResourceId || source.room_resource_id) || null,
+        lineId: text(source.lineId) || null,
+        confirmedPastDate: text(source.confirmedPastDate) || null,
+        updatedAt: source.updatedAt
+    };
+}
+
+async function resolveGraduationRoom(client, businessContext, input) {
+    const roomIdentity = { room: input.room, roomResourceId: input.roomResourceId };
+    try {
+        await canonicalizeBookingRoomResource(client, businessContext, roomIdentity, { required: true });
+    } catch (err) {
+        if (!String(err?.code || '').startsWith('ROOM_RESOURCE_')) throw err;
+        const error = {
+            ROOM_RESOURCE_REQUIRED: 'Виберіть кімнату для випускного.',
+            ROOM_RESOURCE_INACTIVE: 'Цю кімнату вимкнено. Виберіть іншу.'
+        }[err.code] || 'Кімнату не знайдено. Виберіть її зі списку.';
+        throw new GraduationRefusal(err.statusCode || 400, err.code, error, { field: 'room', details: err.details || null });
+    }
+    return { name: roomIdentity.room, resourceId: roomIdentity.roomResourceId };
+}
+
+/** An event without a host has a line of its own, so two such events never block each other. */
+const withoutHostLine = bookingId => `graduation-${bookingId}`;
+
+/** The same lines that the timeline shows as hosts: no service or old room lines, only people who work that day. */
+const isGraduationHostLine = line => line.id !== BANQUET_SERVICE_LINE_ID && !/^room-/i.test(line.id)
+    && !line.isUnavailable && line.assignmentAllowed !== false;
+
+async function resolveGraduationHost(client, businessContext, date, lineId) {
+    if (!lineId) return null;
+    const host = (await getAnimatorTimelineLines(date, client)).find(line => String(line.id) === lineId);
+    if (!host || !isGraduationHostLine(host)) {
+        throw new GraduationRefusal(409, 'graduation_host_unavailable',
+            'Цього ведучого немає в графіку на вибрану дату. Виберіть іншого або призначте пізніше.', { field: 'host' });
+    }
+    await client.query(
+        `INSERT INTO lines_by_date (business_context, date, line_id, name, color, from_sheet)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (business_context, date, line_id) DO NOTHING`,
+        [businessContext, date, lineId, host.name, host.color || null, host.fromSheet === true]
+    );
+    return { lineId, name: host.name };
+}
+
+/** Everything of one booking, in one transaction: any refusal or failure leaves the quote as it was. */
+async function bookGraduationQuote(client, id, input, user, businessContext) {
+    const q = await lockQuoteRow(client, id, businessContext);
+    if (q.status === 'cancelled') {
+        throw new GraduationRefusal(409, 'graduation_quote_cancelled', 'Кошик скасовано. Поверніть його в роботу або створіть копію.');
+    }
+    const existing = (await loadQuoteBookings(client, [q], businessContext)).get(q.booking_id);
+    if (isActiveQuoteBooking(existing)) {
+        const hostLine = existing.line_id === withoutHostLine(existing.id) ? null : existing.line_id;
+        const length = input.endTime ? durationBetweenTimes(input.time, input.endTime) : existing.duration;
+        const same = existing.date === input.date && existing.time === input.time && existing.duration === length && hostLine === input.lineId
+            && (existing.room_resource_id === input.roomResourceId || (!input.roomResourceId && existing.room === input.room));
+        if (!same) throw quoteAlreadyBooked(existing);
+        return { quote: q, booking: existing, replayed: true };
+    }
+    assertQuoteVersion(q, input.updatedAt);
+
+    const program = await loadGraduationProgram(client, q);
+    const event = planGraduationEvent(q, program, input, businessContext);
+    const customer = q.customer_id ? await loadActiveGraduationCustomer(client, q.customer_id, businessContext) : null;
+    if (q.customer_id && !customer) {
+        throw new GraduationRefusal(409, 'graduation_customer_unavailable',
+            'Картку клієнта цього кошика архівовано або вилучено. Відкрийте кошик і виберіть клієнта.', { field: 'customer' });
+    }
+    const room = await resolveGraduationRoom(client, businessContext, input);
+    const host = await resolveGraduationHost(client, businessContext, event.date, input.lineId);
+
+    await lockBookingConflictResources(client, [{
+        date: event.date, lineId: host?.lineId, room: room.name, roomResourceId: room.resourceId
+    }], businessContext);
+    if (host) {
+        const conflict = await checkServerConflicts(client, event.date, host.lineId, event.time, event.duration, null, businessContext);
+        if (conflict.overlap) {
+            throw new GraduationRefusal(409, 'graduation_host_busy',
+                conflict.unavailable ? `${host.name} не працює весь цей час. Виберіть іншого ведучого або інший час.`
+                    : `${host.name} уже має подію о ${conflict.conflictWith?.time}. Виберіть іншого ведучого або інший час.`,
+                { field: 'host' });
+        }
+    }
+    const occupied = await checkRoomConflict(client, event.date, room.name, event.time, event.duration,
+        { candidateBooking: { roomResourceId: room.resourceId } }, businessContext);
+    if (occupied) {
+        throw new GraduationRefusal(409, 'graduation_room_busy',
+            `Кімната «${room.name}» зайнята з ${occupied.time}. Виберіть іншу кімнату або інший час.`, { field: 'room' });
+    }
+
+    let programName = 'Індивідуальний випускний';
+    if (q.package_id) {
+        const pkg = await client.query(
+            `SELECT name FROM graduation_packages
+             WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+            [q.package_id, businessContext]
+        );
+        if (pkg.rows.length > 0) programName = `Випускний: ${pkg.rows[0].name}`;
+    }
+    const pack = await ensureQuoteChildPack(client, q, {}, user.username, businessContext);
+    const serviceTiming = moveServiceTiming(program, event.start);
+    const graduationTimelineItems = await buildGraduationTimelineItemsForQuote(client, q, serviceTiming);
+    const graduationSegments = program.segments;
+    const bookingId = await generateBookingNumber(client);
+    const lineId = host ? host.lineId : withoutHostLine(bookingId);
+    // bookings.price holds whole hryvnias; the exact agreed sum stays in quotePrice.
+    const price = Math.round(q.total_all || 0);
+    const inserted = await client.query(
+        `INSERT INTO bookings (id, business_context, date, time, line_id, room, room_resource_id, program_name, label, kids_count,
+            customer_id, notes, price, category, duration, status, extra_data, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'graduation', $14, 'confirmed', $15, $16)
+         RETURNING *`,
+        [bookingId, businessContext, event.date, event.time, lineId, room.name, room.resourceId,
+         programName.slice(0, 100), (q.package_id ? programName : 'Випускний').slice(0, 100), q.kids_count,
+         customer?.id || null, q.notes || null, price, event.duration, JSON.stringify({
+             quoteId: q.id,
+             quoteNumber: q.quote_number,
+             quotePrice: q.total_all,
+             services: q.selected_services,
+             serviceTiming,
+             graduationTimelineItems,
+             graduationSegments,
+             graduationPackageSegments: graduationSegments,
+             eventStartTime: event.time,
+             eventEndTime: event.endTime,
+             eventTimeMode: 'manual',
+             kidsCount: q.kids_count,
+             packageId: q.package_id,
+             childPackId: pack?.id || null,
+             childPackName: pack?.name || null,
+             diplomaContextText: childPackContextText(pack),
+             diplomaWordingMode: pack?.wording_mode || 'standard',
+             ...(host ? { timelineIdentity: {
+                 businessContext, resourceId: host.lineId, lineId: host.lineId, resourceType: 'animator',
+                 resourceName: host.name, lineName: host.name, source: 'graduation_quote'
+             } } : {})
+         }), user.username]
+    );
+    const booking = inserted.rows[0];
+
+    if (customer) {
+        await client.query(
+            `UPDATE customers SET first_visit = LEAST(COALESCE(first_visit, $1::date), $1::date), updated_at = NOW()
+             WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
+            [event.date, customer.id, businessContext]
+        );
+    }
+    await syncBookingFinanceInTransaction(client, booking, { createdBy: user.username, label: 'Graduation booking finance creation' });
+    if (pack?.id) {
+        await client.query(
+            `UPDATE graduation_child_packs
+             SET booking_id = $1, graduation_quote_id = COALESCE(graduation_quote_id, $2), updated_at = NOW()
+             WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
+            [bookingId, q.id, pack.id, businessContext]
+        );
+        await client.query(
+            `UPDATE graduation_children
+             SET booking_id = $1, graduation_quote_id = COALESCE(graduation_quote_id, $2), updated_at = NOW()
+             WHERE child_pack_id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
+            [bookingId, q.id, pack.id, businessContext]
+        );
+    }
+    const updated = await client.query(
+        `UPDATE graduation_quotes
+         SET status = 'booked', booking_id = $1, event_date = $2, event_start_time = $3, event_end_time = $4,
+             event_time_mode = 'manual', service_timing = $5, updated_at = NOW()
+         WHERE id = $6 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $7
+         RETURNING *`,
+        [bookingId, event.date, event.time, event.endTime, JSON.stringify(serviceTiming), q.id, businessContext]
+    );
+    await insertHistory(client, {
+        businessContext, action: 'create', username: user.username, data: { ...mapBookingRowWithVersion(booking), source: 'graduation_quote' }
+    });
+    // The team hears about it like about any other new booking, once.
+    await publishInTransaction(client, 'booking.created', {
+        booking_id: booking.id, business_context: businessContext, date: booking.date, time: booking.time, room: booking.room,
+        program_code: booking.program_code, program_name: booking.program_name, status: booking.status,
+        price: booking.price || 0, kids_count: booking.kids_count, created_by: booking.created_by
+    }, 'booking', booking.id, `booking_created_${booking.id}`);
+    return { quote: updated.rows[0], booking, replayed: false };
+}
+
+function rejectUnsupportedBookingConversion(res, businessContext) {
+    const bookingConversion = graduationBookingConversionStatus(businessContext);
+    if (!bookingConversion.supported) {
+        res.status(409).json({
+            success: false,
+            error: bookingConversion.error,
+            code: bookingConversion.code,
+            businessContext: bookingConversion.businessContext
+        });
+        return true;
+    }
+    return false;
+}
 
 // POST /api/graduation/quotes/:id/booking — створити бронювання
 router.post('/quotes/:id/booking', requireGraduationWork, requireAction('view_revenue'), async (req, res) => {
+    const businessContext = graduationBusinessContext(req);
+    if (rejectUnsupportedBookingConversion(res, businessContext)) return;
     try {
-        const businessContext = graduationBusinessContext(req);
-        const { id } = req.params;
-        const q = await getQuoteRow(pool, id, businessContext);
-        if (!q) {
-            return res.status(404).json({ error: 'Quote not found' });
+        const input = graduationBookingInput(req.body);
+        const { quote, booking, replayed } = await inGraduationTransaction(client => (
+            bookGraduationQuote(client, req.params.id, input, req.user, businessContext)
+        ));
+        let opsAutomation;
+        if (!replayed) {
+            log.info(`Booking ${booking.id} created from quote ${quote.quote_number} by ${req.user.username}`);
+            broadcastBookingEvent('booking:created', mapBookingRowWithVersion(booking), req.user.id?.toString(), { businessContext })
+                ?.catch?.(err => log.warn(`Booking ${booking.id} was not announced to open pages: ${err.message}`));
+            processBookingAutomation(mapBookingRowWithVersion(booking))
+                .catch(err => log.error(`Automation failed (non-blocking): ${err.message}`));
+            opsAutomation = await syncGraduationOpsSafe(quote.id, req.user, 'quote_booking', businessContext);
         }
-        const bookingConversion = graduationBookingConversionStatus(businessContext);
-        if (!bookingConversion.supported) {
-            return res.status(409).json({
-                success: false,
-                error: bookingConversion.error,
-                code: bookingConversion.code,
-                businessContext: bookingConversion.businessContext
-            });
-        }
-
-        if (q.booking_id) {
-            return res.status(400).json({ error: 'Quote already has a booking' });
-        }
-
-        const { date, time, endTime, room, lineId, serviceTiming } = req.body;
-        if (!date || !time) {
-            return res.status(400).json({ error: 'date and time are required' });
-        }
-
-        // Generate booking ID
-        const year = new Date().getFullYear();
-        const bkCount = await pool.query(
-            "SELECT COUNT(*) FROM bookings WHERE id LIKE $1",
-            [`BK-${year}-%`]
-        );
-        const bkSeq = parseInt(bkCount.rows[0].count) + 1;
-        const bookingId = `BK-${year}-${String(bkSeq).padStart(4, '0')}`;
-        const pack = await ensureQuoteChildPack(pool, q, {}, req.user.username, businessContext);
-        const diplomaContextText = childPackContextText(pack);
-        const normalizedServiceTiming = Array.isArray(serviceTiming) ? serviceTiming : (q.service_timing || []);
-        const graduationTimelineItems = await buildGraduationTimelineItemsForQuote(pool, q, normalizedServiceTiming);
-        const graduationSegments = await buildGraduationSegmentsForQuote(pool, q, normalizedServiceTiming, time);
-        const explicitDuration = durationBetweenTimes(time, endTime || q.event_end_time || null);
-        const componentDuration = graduationSegmentExtent(graduationSegments) || graduationTimelineItems.reduce((sum, item) => sum + (Number(item.durationMin || 0) || 0), 0);
-        const parentDuration = Math.max(15, explicitDuration, componentDuration);
-        const workingHoursValidation = validateBookingWithinWorkingHours({
-            businessContext,
-            date,
-            time,
-            duration: parentDuration
-        }, {
-            businessContext
+        res.status(replayed ? 200 : 201).json({
+            success: true,
+            bookingId: booking.id,
+            quoteNumber: quote.quote_number,
+            replayed,
+            quote: { ...mapQuoteRow(quote), booking: mapQuoteBooking(quote, booking) },
+            opsAutomation
         });
-        if (!workingHoursValidation.valid) {
-            return res.status(400).json({
-                success: false,
-                code: workingHoursValidation.code || 'BOOKING_OUTSIDE_WORKING_HOURS',
-                error: workingHoursValidation.error || 'Booking is outside working hours',
-                details: workingHoursValidation.details || null
-            });
-        }
-
-        // Get package name if available
-        let programName = 'Індивідуальний випускний';
-        if (q.package_id) {
-            const pkg = await pool.query(
-                `SELECT name FROM graduation_packages
-                 WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-                [q.package_id, businessContext]
-            );
-            if (pkg.rows.length > 0) programName = `Випускний: ${pkg.rows[0].name}`;
-        }
-
-        const client = await pool.connect();
-        try {
-            await client.query('BEGIN');
-            const roomIdentity = {
-                room: room || null,
-                roomResourceId: req.body.roomResourceId || req.body.room_resource_id || null
-            };
-            await canonicalizeBookingRoomResource(client, businessContext, roomIdentity, { required: true });
-
-            await client.query(
-                `INSERT INTO bookings (id, business_context, date, time, line_id, room, room_resource_id, program_name, kids_count,
-                    price, category, duration, status, extra_data, created_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'graduation', $11, 'confirmed',
-                    $12, $13)`,
-                [bookingId, businessContext, date, time, lineId || 'graduation', roomIdentity.room, roomIdentity.roomResourceId, programName, q.kids_count,
-                 Math.round(q.total_all), parentDuration, JSON.stringify({
-                     quoteId: q.id,
-                     quoteNumber: q.quote_number,
-                     services: q.selected_services,
-                     serviceTiming: normalizedServiceTiming,
-                     graduationTimelineItems,
-                     graduationSegments,
-                     graduationPackageSegments: graduationSegments,
-                     eventStartTime: time,
-                     eventEndTime: endTime || q.event_end_time || null,
-                     eventTimeMode: endTime || q.event_end_time ? 'manual' : (q.event_time_mode || 'floating'),
-                     kidsCount: q.kids_count,
-                     packageId: q.package_id,
-                     childPackId: pack?.id || null,
-                     childPackName: pack?.name || null,
-                     diplomaContextText,
-                     diplomaWordingMode: pack?.wording_mode || 'standard'
-                 }), req.user.username]
-            );
-
-            await client.query(
-                `UPDATE graduation_quotes
-                 SET status = $1, booking_id = $2, updated_at = NOW()
-                 WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
-                ['booked', bookingId, id, businessContext]
-            );
-            await syncBookingFinanceInTransaction(client, {
-                id: bookingId, business_context: businessContext, status: 'confirmed',
-                price: Math.round(q.total_all), date, program_name: programName
-            }, { createdBy: req.user.username, label: 'Graduation booking finance creation' });
-
-            if (pack?.id) {
-                await client.query(
-                    `UPDATE graduation_child_packs
-                     SET booking_id = $1, graduation_quote_id = COALESCE(graduation_quote_id, $2), updated_at = NOW()
-                     WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
-                    [bookingId, q.id, pack.id, businessContext]
-                );
-                await client.query(
-                    `UPDATE graduation_children
-                     SET booking_id = $1, graduation_quote_id = COALESCE(graduation_quote_id, $2), updated_at = NOW()
-                     WHERE child_pack_id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
-                    [bookingId, q.id, pack.id, businessContext]
-                );
-            }
-
-            await client.query('COMMIT');
-
-            log.info(`Booking ${bookingId} created from quote ${q.quote_number} by ${req.user.username}`);
-            const opsAutomation = await syncGraduationOpsSafe(q.id, req.user, 'quote_booking', businessContext);
-            res.status(201).json({ bookingId, quoteNumber: q.quote_number, opsAutomation });
-        } catch (e) {
-            await client.query('ROLLBACK');
-            throw e;
-        } finally {
-            client.release();
-        }
     } catch (err) {
-        log.error('Create booking from quote error', err);
-        if (String(err?.code || '').startsWith('ROOM_RESOURCE_')) {
-            return res.status(err.statusCode || 400).json({
-                success: false,
-                code: err.code,
-                error: err.message,
-                details: err.details || null
-            });
-        }
-        res.status(500).json({ error: 'Internal server error' });
+        sendGraduationFailure(res, err, 'Create booking from quote error');
     }
 });
+
+// GET /api/graduation/quotes/:id/booking-options — вільні кімнати й ведучі для бронювання
+router.get('/quotes/:id/booking-options', requireGraduationWork, requireAction('view_revenue'), async (req, res) => {
+    const businessContext = graduationBusinessContext(req);
+    if (rejectUnsupportedBookingConversion(res, businessContext)) return;
+    try {
+        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
+        if (!quote) return;
+        const input = graduationBookingInput(req.query);
+        const program = await loadGraduationProgram(pool, quote);
+        let event = null;
+        let issue = null;
+        try {
+            event = planGraduationEvent(quote, program, input, businessContext);
+        } catch (err) {
+            if (!(err instanceof GraduationRefusal)) throw err;
+            const { success, ...reason } = err.body;
+            issue = reason;
+        }
+        const start = validateTime(input.time) ? routeTimeToMinutes(input.time) : null;
+        res.json({
+            quoteId: quote.id,
+            updatedAt: quote.updated_at,
+            program: {
+                duration: program.duration,
+                endTime: start === null || start + program.duration >= 24 * 60 ? null : minutesToTime(start + program.duration)
+            },
+            event: event && { date: event.date, time: event.time, endTime: event.endTime, duration: event.duration },
+            issue,
+            ...(await graduationBookingResources(quote, event || input, req.user, businessContext))
+        });
+    } catch (err) {
+        sendGraduationFailure(res, err, 'Graduation booking options error');
+    }
+});
+
+/** Rooms and hosts of the day with their free time. Other events are shown as busy time only. */
+async function graduationBookingResources(quote, event, user, businessContext) {
+    if (!validateDate(event.date)) return { rooms: [], hosts: [] };
+    const timed = Boolean(event.duration);
+    const availability = await timelineResourceAvailability(pool, {
+        actor: user,
+        context: businessContext,
+        type: 'room',
+        date: event.date,
+        time: timed ? event.time : '00:00',
+        duration: event.duration || 1,
+        capacity: quote.kids_count
+    });
+    const rooms = availability.resources.map(room => ({
+        id: room.resourceId,
+        name: room.name,
+        capacity: room.capacity || null,
+        free: timed ? !room.occupied : null,
+        tooSmall: !room.capacityAvailable,
+        busy: room.dayBookings.map(item => ({
+            time: item.time, endTime: minutesToTime(routeTimeToMinutes(item.time) + (Number(item.duration) || 0))
+        }))
+    }));
+    const hosts = [];
+    for (const line of await getAnimatorTimelineLines(event.date, pool)) {
+        if (!isGraduationHostLine(line)) continue;
+        const conflict = timed
+            ? await checkServerConflicts(pool, event.date, String(line.id), event.time, event.duration, null, businessContext)
+            : null;
+        hosts.push({
+            id: String(line.id),
+            name: line.name,
+            shift: line.shiftStart && line.shiftEnd ? `${line.shiftStart}–${line.shiftEnd}` : null,
+            free: conflict && !conflict.overlap,
+            busyFrom: conflict?.overlap && !conflict.unavailable ? conflict.conflictWith?.time || null : null
+        });
+    }
+    const freeFirst = (a, b) => Number(b.free) - Number(a.free);
+    return { rooms: rooms.sort((a, b) => freeFirst(a, b) || Number(a.tooSmall) - Number(b.tooSmall)), hosts: hosts.sort(freeFirst) };
+}
 
 async function ensureDefaultDiplomaTemplate(businessContext = DEFAULT_BUSINESS_CONTEXT) {
     const existing = await pool.query(
@@ -1374,31 +1871,109 @@ async function ensureDefaultDiplomaTemplate(businessContext = DEFAULT_BUSINESS_C
 }
 
 async function getGraduationQuoteOr404(id, res, businessContext = DEFAULT_BUSINESS_CONTEXT) {
-    const quote = await getQuoteRow(pool, id, businessContext);
+    const quote = isRowId(id) ? await getQuoteRow(pool, id, businessContext) : null;
     if (!quote) {
-        res.status(404).json({ error: 'Quote not found' });
+        res.status(404).json({ success: false, code: 'graduation_quote_not_found', error: 'Кошик не знайдено. Оновіть список.' });
         return null;
     }
     return quote;
 }
 
-async function loadDiplomaChildren(quoteId, childPackId = null, businessContext = DEFAULT_BUSINESS_CONTEXT) {
-    const result = childPackId
-        ? await pool.query(
-            `SELECT * FROM graduation_children
-             WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
-             ORDER BY sort_order ASC, id ASC`,
-            [quoteId, childPackId, businessContext]
-        )
-        : await pool.query(
-            `SELECT * FROM graduation_children
-             WHERE graduation_quote_id = $1
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             ORDER BY sort_order ASC, id ASC`,
-            [quoteId, businessContext]
-        );
+async function loadDiplomaChildren(db, quoteId, childPackId, businessContext = DEFAULT_BUSINESS_CONTEXT) {
+    const result = await db.query(
+        `SELECT * FROM graduation_children
+         WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
+           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
+         ORDER BY sort_order ASC, id ASC`,
+        [quoteId, childPackId, businessContext]
+    );
     return result.rows.map(mapChildRow);
+}
+
+/** The children of a quote and what their diplomas have in common. Looking changes nothing. */
+async function loadDiplomas(id, businessContext, { needsChildren = false } = {}) {
+    const quote = isRowId(id) ? await getQuoteRow(pool, id, businessContext) : null;
+    if (!quote) throw new GraduationRefusal(404, 'graduation_quote_not_found', 'Кошик не знайдено. Оновіть список.');
+    const pack = await loadQuoteChildPack(pool, quote, businessContext);
+    const children = await loadDiplomaChildren(pool, quote.id, pack?.id || null, businessContext);
+    if (needsChildren && !children.length) {
+        throw new GraduationRefusal(400, 'graduation_roster_empty', 'У списку ще немає дітей. Додайте їх, потім друкуйте.');
+    }
+    const context = mapQuoteRow(quote, pack);
+    // The year on a diploma is the year of the event: a moved booking moves it too.
+    const booking = (await loadQuoteBookings(pool, [quote], businessContext)).get(quote.booking_id);
+    if (isActiveQuoteBooking(booking)) context.eventDate = booking.date;
+    return { quote, pack, children, context };
+}
+
+/** The list as it is now, closed for other changes until this one is saved. */
+async function lockGraduationRoster(client, quoteId, user, businessContext) {
+    const quote = await lockQuoteRow(client, quoteId, businessContext);
+    const pack = await ensureQuoteChildPack(client, quote, {}, user.username, businessContext);
+    // Two quotes may share one list.
+    await client.query('SELECT id FROM graduation_child_packs WHERE id = $1 FOR UPDATE', [pack.id]);
+    return { quote, pack, children: await loadDiplomaChildren(client, quote.id, pack.id, businessContext) };
+}
+
+const graduationListGone = () => new GraduationRefusal(404, 'graduation_list_not_found', 'Цього списку дітей уже немає. Оновіть сторінку.');
+
+/** The line of the list stands on every diploma: it has to fit there. */
+function graduationListInput(input) {
+    if ((input.diplomaContextText || '').length <= CHILD_LIMITS.classLabel) return input;
+    throw new GraduationRefusal(400, 'graduation_list_invalid', `Рядок на дипломі довший за ${CHILD_LIMITS.classLabel} символів.`, { field: 'diplomaContextText' });
+}
+
+const graduationChildGone = () => new GraduationRefusal(404, 'graduation_child_not_found', 'Цієї дитини вже немає у списку.');
+
+function graduationChildInput(body) {
+    const [issue] = childInputIssues(body || {});
+    if (issue) throw new GraduationRefusal(400, 'graduation_child_invalid', issue[1], { field: issue[0] });
+    return normalizeChildInput(body || {});
+}
+
+/** A changed diploma has to be saved to PDF again. */
+const diplomaStatusAfterChange = status => (['printed', 'exported'].includes(status) ? 'generated' : status);
+
+const lastSortOrder = children => Math.max(0, ...children.map(child => Number(child.sortOrder) || 0));
+
+async function insertGraduationChild(client, { quote, pack }, child, sortOrder, sourceMode, businessContext) {
+    const result = await client.query(
+        `INSERT INTO graduation_children
+            (graduation_quote_id, booking_id, full_name, first_name, last_name, gender, gender_source,
+             gender_confidence, class_label, custom_wish, auto_wish, final_wish,
+             diploma_title_override, diploma_status, sort_order, child_pack_id, source_mode, business_context)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+         RETURNING *`,
+        [
+            quote.id, quote.booking_id || null, child.fullName, child.firstName, child.lastName,
+            child.gender, child.genderSource, child.genderConfidence, child.classLabel || null,
+            child.customWish || null, child.autoWish || null, child.finalWish || null,
+            child.diplomaTitleOverride || null, child.diplomaStatus, sortOrder, pack.id, sourceMode, businessContext
+        ]
+    );
+    return result.rows[0];
+}
+
+/** Adds the new children of a checked list. A name that is already there is skipped unless its line was chosen as a namesake. */
+async function importGraduationChildren(client, quoteId, rows, allowed, receipt, user, businessContext) {
+    const first = await claimGraduationReceipt(client, receipt, 'Цей список уже надіслано з іншим вибором. Перевірте список дітей і почніть додавання знову.');
+    if (first) return { ...first, replayed: true };
+    const roster = await lockGraduationRoster(client, quoteId, user, businessContext);
+    const marked = markRosterMatches(rows, roster.children);
+    const isWanted = row => allowed.has(row.line) || (!row.match && row.repeatOf === null);
+    const children = [];
+    let sortOrder = lastSortOrder(roster.children);
+    for (const row of marked.filter(isWanted)) {
+        sortOrder += 1;
+        children.push(mapChildRow(await insertGraduationChild(client, roster, row, sortOrder, 'import', businessContext)));
+    }
+    // The result outlives the list: it names no child, so that a removed child does not stay here.
+    const result = {
+        imported: children.length,
+        skipped: marked.filter(row => !isWanted(row)).map(({ line, match, repeatOf }) => ({ line, childId: match?.id ?? null, repeatOf }))
+    };
+    await storeGraduationReceipt(client, receipt, result);
+    return { ...result, children, replayed: false };
 }
 
 async function markDiplomaExport(quoteId, templateId, exportKind, childrenCount, username, businessContext = DEFAULT_BUSINESS_CONTEXT) {
@@ -1454,28 +2029,28 @@ router.get('/child-packs', requireGraduationWork, async (req, res) => {
 router.post('/child-packs', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const input = normalizeChildPackInput(req.body || {});
+        const input = graduationListInput(normalizeChildPackInput(req.body || {}));
         const quoteId = req.body?.quoteId || req.body?.graduationQuoteId || req.body?.graduation_quote_id || null;
         const bookingId = req.body?.bookingId || req.body?.booking_id || null;
-        let quote = null;
-        if (quoteId) {
-            quote = await getQuoteRow(pool, quoteId, businessContext);
-            if (!quote) return res.status(404).json({ error: 'Quote not found' });
-        }
         if (!await requireGraduationBookingReference(bookingId, businessContext, res)) return;
-        const pack = await createChildPack(pool, input, {
-            quoteId: quote?.id || null,
-            bookingId: bookingId || quote?.booking_id || null,
-            username: req.user.username,
-            businessContext
+        const pack = await inGraduationTransaction(async client => {
+            if (!quoteId) return createChildPack(client, input, { bookingId, username: req.user.username, businessContext });
+            const quote = await lockQuoteRow(client, quoteId, businessContext);
+            // The list that was made together with the quote has no name yet: the children in it get the named list, not an empty one.
+            const current = await loadQuoteChildPack(client, quote, businessContext);
+            if (current && !printableLabel(current.name) && current.graduation_quote_id === quote.id) {
+                await updateChildPack(client, current.id, input, businessContext);
+                return linkPackToQuote(client, current.id, quote.id, { bookingId: quote.booking_id || null, businessContext });
+            }
+            const created = await createChildPack(client, input, {
+                quoteId: quote.id, bookingId: bookingId || quote.booking_id || null, username: req.user.username, businessContext
+            });
+            return linkPackToQuote(client, created.id, quote.id, { bookingId: quote.booking_id || null, businessContext });
         });
-        if (quote) await linkPackToQuote(pool, pack.id, quote.id, { bookingId: quote.booking_id || null, businessContext });
-        const fresh = await getChildPackById(pool, pack.id, businessContext);
-        const opsAutomation = quote ? await syncGraduationOpsSafe(quote.id, req.user, 'child_pack_create', businessContext) : null;
-        res.status(201).json({ ...mapChildPackRow(fresh || pack), opsAutomation });
+        const opsAutomation = quoteId ? await syncGraduationOpsSafe(quoteId, req.user, 'child_pack_create', businessContext) : null;
+        res.status(201).json({ ...mapChildPackRow(pack), opsAutomation });
     } catch (err) {
-        log.error('Create graduation child pack error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Create graduation child pack error');
     }
 });
 
@@ -1483,34 +2058,53 @@ router.get('/child-packs/:packId', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const pack = await getChildPackById(pool, req.params.packId, businessContext);
-        if (!pack) return res.status(404).json({ error: 'Child pack not found' });
+        if (!pack) throw graduationListGone();
         const rows = await pool.query(
             `SELECT * FROM graduation_children
              WHERE child_pack_id = $1
                AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
              ORDER BY sort_order ASC, id ASC`,
-            [req.params.packId, businessContext]
+            [pack.id, businessContext]
         );
         res.json({ pack: mapChildPackRow(pack), children: rows.rows.map(mapChildRow) });
     } catch (err) {
-        log.error('Get graduation child pack error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Get graduation child pack error');
     }
 });
 
 router.put('/child-packs/:packId', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const current = await getChildPackById(pool, req.params.packId, businessContext);
-        if (!current) return res.status(404).json({ error: 'Child pack not found' });
-        const input = normalizeChildPackInput(req.body || {}, { name: current.name });
-        const updated = await updateChildPack(pool, req.params.packId, input, businessContext);
-        const quoteId = updated.graduation_quote_id || current.graduation_quote_id || null;
+        const body = req.body?.childPack || req.body?.pack || req.body || {};
+        const updated = await inGraduationTransaction(async client => {
+            const { packId } = req.params;
+            if (isRowId(packId)) await client.query('SELECT id FROM graduation_child_packs WHERE id = $1 FOR UPDATE', [packId]);
+            const current = await getChildPackById(client, packId, businessContext);
+            if (!current) throw graduationListGone();
+            assertVersion(current, body.updatedAt, 'graduation_list_changed', 'Цей список уже змінили в іншому вікні. Нижче чинні дані: повторіть зміну.');
+            // What was not sent stays; the label of the place is put together again from its parts.
+            const input = graduationListInput(normalizeChildPackInput({ ...mapChildPackRow(current), institutionLabel: undefined, ...body }, { name: current.name }));
+            const saved = await updateChildPack(client, current.id, input, businessContext);
+            const line = childPackContextText(current);
+            const changedLine = line !== childPackContextText(saved);
+            if (changedLine || current.wording_mode !== saved.wording_mode) {
+                // A copy of the previous line in a child follows the list; the diplomas have to be saved to PDF again.
+                await client.query(
+                    `UPDATE graduation_children SET
+                        class_label = CASE WHEN class_label = $2 THEN NULL ELSE class_label END,
+                        diploma_status = CASE WHEN diploma_status IN ('printed', 'exported') THEN 'generated' ELSE diploma_status END,
+                        updated_at = NOW()
+                     WHERE child_pack_id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
+                    [current.id, changedLine ? line : null, businessContext]
+                );
+            }
+            return getChildPackById(client, current.id, businessContext);
+        });
+        const quoteId = updated.graduation_quote_id || null;
         const opsAutomation = quoteId ? await syncGraduationOpsSafe(quoteId, req.user, 'child_pack_update', businessContext) : null;
         res.json({ ...mapChildPackRow(updated), opsAutomation });
     } catch (err) {
-        log.error('Update graduation child pack error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Update graduation child pack error');
     }
 });
 
@@ -1518,20 +2112,16 @@ router.post('/child-packs/:packId/link-quote', requireGraduationWork, async (req
     try {
         const businessContext = graduationBusinessContext(req);
         const quoteId = req.body?.quoteId || req.body?.graduationQuoteId || req.body?.graduation_quote_id;
-        if (!quoteId) return res.status(400).json({ error: 'quoteId is required' });
-        const quote = await getQuoteRow(pool, quoteId, businessContext);
-        if (!quote) return res.status(404).json({ error: 'Quote not found' });
-        const pack = await linkPackToQuote(pool, req.params.packId, quote.id, { bookingId: quote.booking_id || null, businessContext });
-        if (!pack) return res.status(404).json({ error: 'Child pack not found' });
+        const { quote, pack } = await inGraduationTransaction(async client => {
+            const locked = await lockQuoteRow(client, quoteId, businessContext);
+            const linked = await linkPackToQuote(client, req.params.packId, locked.id, { bookingId: locked.booking_id || null, businessContext });
+            if (!linked) throw graduationListGone();
+            return { quote: await getQuoteRow(client, locked.id, businessContext), pack: linked };
+        });
         const opsAutomation = await syncGraduationOpsSafe(quote.id, req.user, 'child_pack_link', businessContext);
-        res.json(shapeGraduationRevenuePayload({
-            pack: mapChildPackRow(pack),
-            quote: mapQuoteRow(await getQuoteRow(pool, quote.id, businessContext), pack),
-            opsAutomation
-        }, req));
+        res.json(shapeGraduationRevenuePayload({ pack: mapChildPackRow(pack), quote: mapQuoteRow(quote, pack), opsAutomation }, req));
     } catch (err) {
-        log.error('Link graduation child pack error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Link graduation child pack error');
     }
 });
 
@@ -1589,29 +2179,20 @@ router.patch('/diploma/template', requireAction('manage_settings'), async (req, 
 // GET /api/graduation/quotes/:id/children — diploma roster
 router.get('/quotes/:id/children', requireGraduationWork, async (req, res) => {
     try {
-        const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
+        const { pack, children, context } = await loadDiplomas(req.params.id, graduationBusinessContext(req));
         const summary = {
             total: children.length,
             needsGenderReview: children.filter(c => c.genderSource !== 'manual' && c.genderSource !== 'imported').length,
             customWishes: children.filter(c => !!c.customWish).length,
             generated: children.filter(c => ['generated', 'printed', 'exported'].includes(c.diplomaStatus)).length,
+            repeatedNames: repeatedChildNames(children),
             childPackId: pack?.id || null,
             diplomaContextText: childPackContextText(pack),
             wordingMode: pack?.wording_mode || 'standard'
         };
-        res.json(shapeGraduationRevenuePayload({
-            quote: mapQuoteRow(quote, pack),
-            pack: mapChildPackRow(pack),
-            children,
-            summary
-        }, req));
+        res.json(shapeGraduationRevenuePayload({ quote: context, pack: mapChildPackRow(pack), children, summary }, req));
     } catch (err) {
-        log.error('List graduation children error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'List graduation children error');
     }
 });
 
@@ -1619,89 +2200,52 @@ router.get('/quotes/:id/children', requireGraduationWork, async (req, res) => {
 router.post('/quotes/:id/children', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const child = normalizeChildInput(req.body || {});
-        const maxSort = await pool.query(
-            `SELECT COALESCE(MAX(sort_order), 0) AS max_sort
-             FROM graduation_children
-             WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
-            [req.params.id, pack?.id || null, businessContext]
-        );
-        const sortOrder = Number(maxSort.rows[0]?.max_sort || 0) + 1;
-        const result = await pool.query(
-            `INSERT INTO graduation_children
-                (graduation_quote_id, booking_id, full_name, first_name, last_name, gender, gender_source,
-                 gender_confidence, class_label, custom_wish, auto_wish, final_wish,
-                 diploma_title_override, diploma_status, sort_order, child_pack_id, source_mode, business_context)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-             RETURNING *`,
-            [
-                req.params.id, quote.booking_id || null, child.fullName, child.firstName, child.lastName,
-                child.gender, child.genderSource, child.genderConfidence, child.classLabel || childPackContextText(pack) || null,
-                child.customWish || null, child.autoWish || null, child.finalWish || null,
-                child.diplomaTitleOverride || null, child.diplomaStatus, sortOrder, pack?.id || null, 'manual',
-                businessContext
-            ]
-        );
+        const child = graduationChildInput(req.body);
+        const saved = await inGraduationTransaction(async client => {
+            const roster = await lockGraduationRoster(client, req.params.id, req.user, businessContext);
+            const namesake = roster.children.find(item => childNameKey(item.fullName) === childNameKey(child.fullName));
+            if (namesake && req.body.allowNamesake !== true) {
+                throw new GraduationRefusal(409, 'graduation_child_exists',
+                    `У списку вже є ${[namesake.fullName, namesake.classLabel].filter(Boolean).join(', ')}.`,
+                    { details: { id: namesake.id, fullName: namesake.fullName, classLabel: namesake.classLabel } });
+            }
+            return insertGraduationChild(client, roster, child, lastSortOrder(roster.children) + 1, 'manual', businessContext);
+        });
         const opsAutomation = await syncGraduationOpsSafe(req.params.id, req.user, 'child_create', businessContext);
-        res.status(201).json({ ...mapChildRow(result.rows[0]), opsAutomation });
+        res.status(201).json({ ...mapChildRow(saved), opsAutomation });
     } catch (err) {
-        log.error('Create graduation child error', err);
-        res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Create graduation child error');
     }
 });
 
-// POST /api/graduation/quotes/:id/children/import — paste roster lines
+// POST /api/graduation/quotes/:id/children/import — a pasted list. `preview` only checks it; saving takes all lines or none.
 router.post('/quotes/:id/children/import', requireGraduationWork, async (req, res) => {
-    const client = await pool.connect();
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(client, quote, {}, req.user.username, businessContext);
-        const parsed = parseRosterImport(req.body?.text || req.body?.roster || '');
-        if (parsed.length === 0) return res.status(400).json({ error: 'No roster rows found' });
-        await client.query('BEGIN');
-        const maxSort = await client.query(
-            `SELECT COALESCE(MAX(sort_order), 0) AS max_sort
-             FROM graduation_children
-             WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
-            [req.params.id, pack?.id || null, businessContext]
-        );
-        let sortOrder = Number(maxSort.rows[0]?.max_sort || 0);
-        const inserted = [];
-        for (const child of parsed) {
-            sortOrder += 1;
-            const result = await client.query(
-                `INSERT INTO graduation_children
-                    (graduation_quote_id, booking_id, full_name, first_name, last_name, gender, gender_source,
-                     gender_confidence, class_label, custom_wish, auto_wish, final_wish,
-                     diploma_title_override, diploma_status, sort_order, child_pack_id, source_mode, business_context)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-                 RETURNING *`,
-                [
-                    req.params.id, quote.booking_id || null, child.fullName, child.firstName, child.lastName,
-                    child.gender, child.genderSource, child.genderConfidence, child.classLabel || childPackContextText(pack) || null,
-                    child.customWish || null, child.autoWish || null, child.finalWish || null,
-                    child.diplomaTitleOverride || null, child.diplomaStatus, sortOrder, pack?.id || null, 'import',
-                    businessContext
-                ]
-            );
-            inserted.push(mapChildRow(result.rows[0]));
+        const body = req.body || {};
+        const rows = parseRosterImport(body.text || body.roster);
+        if (!rows.length) throw new GraduationRefusal(400, 'graduation_roster_empty', 'Вставте список: один рядок — одна дитина.');
+        if (rows.length > ROSTER_MAX_ROWS) {
+            throw new GraduationRefusal(400, 'graduation_roster_too_long', `За один раз можна додати до ${ROSTER_MAX_ROWS} дітей. Розділіть список на частини.`);
         }
-        await client.query('COMMIT');
+        if (body.preview === true) {
+            const { children } = await loadDiplomas(req.params.id, businessContext);
+            return res.json({ preview: true, rows: markRosterMatches(rows, children) });
+        }
+        const broken = rows.filter(row => row.issues.length);
+        if (broken.length) {
+            throw new GraduationRefusal(400, 'graduation_roster_invalid',
+                `Нікого не додано. Виправте ${broken.length === 1 ? 'рядок' : 'рядки'} ${broken.map(row => row.line).join(', ')}.`, { details: { rows: broken } });
+        }
+        const receipt = graduationReceipt(req, businessContext, 'graduation-roster', { quoteId: req.params.id });
+        const allowed = new Set((Array.isArray(body.allow) ? body.allow : []).map(Number));
+        const result = await inGraduationTransaction(client => (
+            importGraduationChildren(client, req.params.id, rows, allowed, receipt, req.user, businessContext)
+        ));
         const opsAutomation = await syncGraduationOpsSafe(req.params.id, req.user, 'children_import', businessContext);
-        res.status(201).json({ imported: inserted.length, children: inserted, opsAutomation });
+        res.status(result.imported && !result.replayed ? 201 : 200).json({ ...result, opsAutomation });
     } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        log.error('Import graduation children error', err);
-        res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Internal server error' });
-    } finally {
-        client.release();
+        return sendGraduationFailure(res, err, 'Import graduation children error');
     }
 });
 
@@ -1709,46 +2253,54 @@ router.post('/quotes/:id/children/import', requireGraduationWork, async (req, re
 router.put('/quotes/:id/children/:childId', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const child = normalizeChildInput(req.body || {});
-        const result = await pool.query(
-            `UPDATE graduation_children SET
-                booking_id = COALESCE($1, booking_id),
-                child_pack_id = COALESCE($16, child_pack_id),
-                full_name = $2,
-                first_name = $3,
-                last_name = $4,
-                gender = $5,
-                gender_source = $6,
-                gender_confidence = $7,
-                class_label = $8,
-                custom_wish = $9,
-                auto_wish = $10,
-                final_wish = $11,
-                diploma_title_override = $12,
-                diploma_status = $13,
-                updated_at = NOW()
-             WHERE id = $14
-               AND (graduation_quote_id = $15 OR child_pack_id = $16)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $17
-             RETURNING *`,
-            [
-                quote.booking_id || null, child.fullName, child.firstName, child.lastName,
-                child.gender, child.genderSource, child.genderConfidence, child.classLabel || childPackContextText(pack) || null,
-                child.customWish || null, child.autoWish || null,
-                (child.customWish || child.finalWish || child.autoWish || null),
-                child.diplomaTitleOverride || null, child.diplomaStatus,
-                req.params.childId, req.params.id, pack?.id || null, businessContext
-            ]
-        );
-        if (result.rows.length === 0) return res.status(404).json({ error: 'Child not found' });
+        const input = graduationChildInput(req.body);
+        const saved = await inGraduationTransaction(async client => {
+            const { quote, pack, children } = await lockGraduationRoster(client, req.params.id, req.user, businessContext);
+            const current = children.find(item => String(item.id) === req.params.childId);
+            if (!current) throw graduationChildGone();
+            assertVersion({ updated_at: current.updatedAt }, req.body.updatedAt, 'graduation_child_changed',
+                'Дані цієї дитини вже змінили в іншому вікні. Нижче чинний список: перевірте його й повторіть зміну.');
+            const child = { ...input, id: current.id, autoWish: current.autoWish };
+            if (child.autoWish && !keepsAutoWish(child)) {
+                child.autoWish = pickWish(child, new Set(children.filter(item => item !== current).map(item => item.autoWish)), children.indexOf(current));
+            }
+            child.finalWish = child.customWish || child.autoWish || null;
+            const reprint = ['fullName', 'classLabel', 'finalWish', 'diplomaTitleOverride'].some(key => (child[key] || '') !== (current[key] || ''));
+            const result = await client.query(
+                `UPDATE graduation_children SET
+                    booking_id = COALESCE($1, booking_id),
+                    child_pack_id = COALESCE($16, child_pack_id),
+                    full_name = $2,
+                    first_name = $3,
+                    last_name = $4,
+                    gender = $5,
+                    gender_source = $6,
+                    gender_confidence = $7,
+                    class_label = $8,
+                    custom_wish = $9,
+                    auto_wish = $10,
+                    final_wish = $11,
+                    diploma_title_override = $12,
+                    diploma_status = $13,
+                    updated_at = NOW()
+                 WHERE id = $14
+                   AND (graduation_quote_id = $15 OR child_pack_id = $16)
+                   AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $17
+                 RETURNING *`,
+                [
+                    quote.booking_id || null, child.fullName, child.firstName, child.lastName,
+                    child.gender, child.genderSource, child.genderConfidence, child.classLabel || null,
+                    child.customWish || null, child.autoWish || null, child.finalWish,
+                    child.diplomaTitleOverride || null, reprint ? diplomaStatusAfterChange(current.diplomaStatus) : current.diplomaStatus,
+                    current.id, quote.id, pack.id, businessContext
+                ]
+            );
+            return result.rows[0];
+        });
         const opsAutomation = await syncGraduationOpsSafe(req.params.id, req.user, 'child_update', businessContext);
-        res.json({ ...mapChildRow(result.rows[0]), opsAutomation });
+        res.json({ ...mapChildRow(saved), opsAutomation });
     } catch (err) {
-        log.error('Update graduation child error', err);
-        res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Update graduation child error');
     }
 });
 
@@ -1758,66 +2310,55 @@ router.delete('/quotes/:id/children/:childId', requireGraduationWork, async (req
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
         if (!quote) return;
-        const result = await pool.query(
+        const result = isRowId(req.params.childId) ? await pool.query(
             `DELETE FROM graduation_children
              WHERE id = $1
                AND (graduation_quote_id = $2 OR child_pack_id = $3)
                AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4
              RETURNING id`,
-            [req.params.childId, req.params.id, quote.child_pack_id || null, businessContext]
-        );
-        if (result.rows.length === 0) return res.status(404).json({ error: 'Child not found' });
+            [req.params.childId, quote.id, quote.child_pack_id || null, businessContext]
+        ) : { rows: [] };
+        if (result.rows.length === 0) throw graduationChildGone();
         const opsAutomation = await syncGraduationOpsSafe(req.params.id, req.user, 'child_delete', businessContext);
         res.json({ success: true, opsAutomation });
     } catch (err) {
-        log.error('Delete graduation child error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Delete graduation child error');
     }
 });
 
-// POST /api/graduation/quotes/:id/children/wishes — generate non-duplicate wishes for roster
+// POST /api/graduation/quotes/:id/children/wishes — wishes for the children that have none, without repeats while the texts last
 router.post('/quotes/:id/children/wishes', requireGraduationWork, async (req, res) => {
-    const client = await pool.connect();
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(client, quote, {}, req.user.username, businessContext);
-        const rows = await client.query(
-            `SELECT * FROM graduation_children
-             WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
-             ORDER BY sort_order ASC, id ASC`,
-            [req.params.id, pack?.id || null, businessContext]
-        );
-        const used = new Set();
-        const updated = [];
-        await client.query('BEGIN');
-        for (let i = 0; i < rows.rows.length; i += 1) {
-            const child = mapChildRow(rows.rows[i]);
-            const autoWish = pickWish(child, used, i);
-            const finalWish = child.customWish || autoWish;
-            const result = await client.query(
-                `UPDATE graduation_children SET
-                    auto_wish = $1,
-                    final_wish = $2,
-                    diploma_status = CASE WHEN diploma_status = 'draft' THEN 'generated' ELSE diploma_status END,
-                    updated_at = NOW()
-                 WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4
-                 RETURNING *`,
-                [autoWish, finalWish, child.id, businessContext]
-            );
-            updated.push(mapChildRow(result.rows[0]));
-        }
-        await client.query('COMMIT');
+        const updated = await inGraduationTransaction(async client => {
+            const { children } = await lockGraduationRoster(client, req.params.id, req.user, businessContext);
+            const used = new Set();
+            const kept = new Set(children.filter(child => keepsAutoWish(child) && !used.has(child.autoWish) && used.add(child.autoWish)));
+            const changed = [];
+            for (const [index, child] of children.entries()) {
+                const autoWish = kept.has(child) ? child.autoWish : pickWish(child, used, index);
+                const finalWish = child.customWish || autoWish;
+                if (autoWish === child.autoWish && finalWish === child.finalWish && child.diplomaStatus !== 'draft') continue;
+                const status = child.diplomaStatus === 'draft' ? 'generated'
+                    : finalWish === child.finalWish ? child.diplomaStatus : diplomaStatusAfterChange(child.diplomaStatus);
+                const result = await client.query(
+                    `UPDATE graduation_children SET
+                        auto_wish = $1,
+                        final_wish = $2,
+                        diploma_status = $3,
+                        updated_at = NOW()
+                     WHERE id = $4 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
+                     RETURNING *`,
+                    [autoWish, finalWish, status, child.id, businessContext]
+                );
+                changed.push(mapChildRow(result.rows[0]));
+            }
+            return changed;
+        });
         const opsAutomation = await syncGraduationOpsSafe(req.params.id, req.user, 'children_wishes', businessContext);
         res.json({ updated: updated.length, children: updated, opsAutomation });
     } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        log.error('Generate diploma wishes error', err);
-        res.status(500).json({ error: 'Internal server error' });
-    } finally {
-        client.release();
+        return sendGraduationFailure(res, err, 'Generate diploma wishes error');
     }
 });
 
@@ -1825,20 +2366,15 @@ router.post('/quotes/:id/children/wishes', requireGraduationWork, async (req, re
 router.get('/quotes/:id/diplomas/preview', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const quoteContext = mapQuoteRow(quote, pack);
+        const { children, context } = await loadDiplomas(req.params.id, businessContext);
         const template = toCamelTemplate(await ensureDefaultDiplomaTemplate(businessContext));
         const childId = req.query.childId;
-        let children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
-        if (childId) children = children.filter(child => String(child.id) === String(childId));
-        const html = buildDiplomaDocument(children.slice(0, 1), template, quoteContext, { title: 'Preview диплома' });
+        const shown = childId ? children.filter(child => String(child.id) === String(childId)) : children.slice(0, 1);
+        if (childId && !shown.length) throw graduationChildGone();
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.send(html);
+        res.send(buildDiplomaDocument(shown, template, context, { title: 'Перегляд диплома' }));
     } catch (err) {
-        log.error('Diploma preview error', err);
-        res.status(500).send('Internal server error');
+        return sendGraduationFailure(res, err, 'Diploma preview error');
     }
 });
 
@@ -1846,53 +2382,33 @@ router.get('/quotes/:id/diplomas/preview', requireGraduationWork, async (req, re
 router.get('/quotes/:id/diplomas/export/pdf', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const quoteContext = mapQuoteRow(quote, pack);
+        const { quote, children, context } = await loadDiplomas(req.params.id, businessContext, { needsChildren: true });
         const templateRow = await ensureDefaultDiplomaTemplate(businessContext);
         const template = toCamelTemplate(templateRow);
-        const children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
-        const wantsHtml = ['1', 'true', 'yes'].includes(String(req.query.html || '').toLowerCase())
-            || ['html', 'print'].includes(String(req.query.format || '').toLowerCase());
-        const autoPrint = ['1', 'true', 'yes'].includes(String(req.query.print || '').toLowerCase());
-
-        if (wantsHtml) {
-            await markDiplomaExport(req.params.id, templateRow.id, 'pdf_batch', children.length, req.user.username, businessContext);
-            await pool.query(
-                `UPDATE graduation_children
-                 SET diploma_status = CASE WHEN diploma_status IN ('draft', 'generated') THEN 'exported' ELSE diploma_status END,
-                     updated_at = NOW()
-                 WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-                   AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
-                [req.params.id, pack?.id || null, businessContext]
-            );
-            const html = buildDiplomaDocument(children, template, quoteContext, {
-                autoPrint,
-                title: `Дипломи ${quote.quote_number || req.params.id}`
-            });
-            res.setHeader('Content-Type', 'text/html; charset=utf-8');
-            return res.send(html);
-        }
-
-        const pdf = await buildDiplomaPdfBuffer(children, template, quoteContext);
-        await markDiplomaExport(req.params.id, templateRow.id, 'pdf_batch', children.length, req.user.username, businessContext);
+        const flag = value => ['1', 'true', 'yes'].includes(String(value || '').toLowerCase());
+        const wantsHtml = flag(req.query.html) || ['html', 'print'].includes(String(req.query.format || '').toLowerCase());
+        const file = wantsHtml
+            ? buildDiplomaDocument(children, template, context, { autoPrint: flag(req.query.print), title: `Дипломи ${quote.quote_number || quote.id}` })
+            : await buildDiplomaPdfBuffer(children, template, context);
+        await markDiplomaExport(quote.id, templateRow.id, 'pdf_batch', children.length, req.user.username, businessContext);
+        // Only the children that are in this file.
         await pool.query(
             `UPDATE graduation_children
-             SET diploma_status = CASE WHEN diploma_status IN ('draft', 'generated') THEN 'exported' ELSE diploma_status END,
-                 updated_at = NOW()
-             WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
-            [req.params.id, pack?.id || null, businessContext]
+             SET diploma_status = 'exported', updated_at = NOW()
+             WHERE id = ANY($1::int[]) AND diploma_status IN ('draft', 'generated')
+               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+            [children.map(child => child.id), businessContext]
         );
-        const filename = `${safeExportFilename(quote.quote_number || req.params.id)}_diplomas.pdf`;
+        if (wantsHtml) {
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            return res.send(file);
+        }
         res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        res.setHeader('Content-Length', pdf.length);
-        res.send(pdf);
+        res.setHeader('Content-Disposition', `attachment; filename="${safeExportFilename(quote.quote_number || quote.id)}_diplomas.pdf"`);
+        res.setHeader('Content-Length', file.length);
+        res.send(file);
     } catch (err) {
-        log.error('Diploma PDF export error', err);
-        res.status(err.statusCode || 500).send(err.statusCode ? err.message : 'Internal server error');
+        return sendGraduationFailure(res, err, 'Diploma PDF export error');
     }
 });
 
@@ -1900,19 +2416,14 @@ router.get('/quotes/:id/diplomas/export/pdf', requireGraduationWork, requireActi
 router.get('/quotes/:id/diplomas/export/csv', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
+        const { quote, children, context } = await loadDiplomas(req.params.id, businessContext, { needsChildren: true });
         const templateRow = await ensureDefaultDiplomaTemplate(businessContext);
-        const children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
-        await markDiplomaExport(req.params.id, templateRow.id, 'csv', children.length, req.user.username, businessContext);
-        const filename = `graduation_children_${safeExportFilename(quote.quote_number || req.params.id)}.csv`;
+        await markDiplomaExport(quote.id, templateRow.id, 'csv', children.length, req.user.username, businessContext);
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        res.send(buildRosterCsv(children));
+        res.setHeader('Content-Disposition', `attachment; filename="graduation_children_${safeExportFilename(quote.quote_number || quote.id)}.csv"`);
+        res.send(buildRosterCsv(children, context));
     } catch (err) {
-        log.error('Diploma CSV export error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Diploma CSV export error');
     }
 });
 
@@ -1920,43 +2431,26 @@ router.get('/quotes/:id/diplomas/export/csv', requireGraduationWork, requireActi
 router.get('/quotes/:id/diplomas/export/xlsx', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const templateRow = await ensureDefaultDiplomaTemplate(businessContext);
-        const children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
-        await markDiplomaExport(req.params.id, templateRow.id, 'xlsx', children.length, req.user.username, businessContext);
-
+        const { quote, children, context } = await loadDiplomas(req.params.id, businessContext, { needsChildren: true });
         const workbook = new ExcelJS.Workbook();
         workbook.creator = 'Event Genix';
         const sheet = workbook.addWorksheet('Дипломи');
-        sheet.columns = [
-            { header: 'ID', key: 'id', width: 8 },
-            { header: 'ПІБ', key: 'fullName', width: 28 },
-            { header: 'Ім’я', key: 'firstName', width: 16 },
-            { header: 'Прізвище', key: 'lastName', width: 18 },
-            { header: 'Стать', key: 'gender', width: 12 },
-            { header: 'Джерело статі', key: 'genderSource', width: 16 },
-            { header: 'Клас / група', key: 'classLabel', width: 14 },
-            { header: 'Власне побажання', key: 'customWish', width: 34 },
-            { header: 'Автопобажання', key: 'autoWish', width: 34 },
-            { header: 'Фінальне побажання', key: 'finalWish', width: 42 },
-            { header: 'Статус', key: 'diplomaStatus', width: 14 }
-        ];
+        sheet.columns = ROSTER_EXPORT_COLUMNS.map(column => ({ ...column }));
         sheet.getRow(1).font = { bold: true };
         sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEADCA8' } };
-        for (const child of children) sheet.addRow(child);
+        // Every value is written as text: a name that begins with «=» stays a name.
+        for (const child of rosterTable(children, context)) sheet.addRow(child);
         sheet.eachRow((row) => {
             row.alignment = { vertical: 'top', wrapText: true };
         });
-        const filename = `graduation_children_${safeExportFilename(quote.quote_number || req.params.id)}.xlsx`;
+        const file = await workbook.xlsx.writeBuffer();
+        const templateRow = await ensureDefaultDiplomaTemplate(businessContext);
+        await markDiplomaExport(quote.id, templateRow.id, 'xlsx', children.length, req.user.username, businessContext);
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        await workbook.xlsx.write(res);
-        res.end();
+        res.setHeader('Content-Disposition', `attachment; filename="graduation_children_${safeExportFilename(quote.quote_number || quote.id)}.xlsx"`);
+        res.send(Buffer.from(file));
     } catch (err) {
-        log.error('Diploma XLSX export error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Diploma XLSX export error');
     }
 });
 
@@ -1964,21 +2458,65 @@ router.get('/quotes/:id/diplomas/export/xlsx', requireGraduationWork, requireAct
 router.get('/quotes/:id/diplomas/print-sheet', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const quoteContext = mapQuoteRow(quote, pack);
+        const { quote, children, context } = await loadDiplomas(req.params.id, businessContext, { needsChildren: true });
         const templateRow = await ensureDefaultDiplomaTemplate(businessContext);
-        const children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
-        await markDiplomaExport(req.params.id, templateRow.id, 'print_sheet', children.length, req.user.username, businessContext);
+        await markDiplomaExport(quote.id, templateRow.id, 'print_sheet', children.length, req.user.username, businessContext);
         const autoPrint = ['1', 'true', 'yes'].includes(String(req.query.print || '').toLowerCase());
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.send(buildRosterPrintSheet(children, quoteContext, { autoPrint }));
+        res.send(buildRosterPrintSheet(children, context, { autoPrint }));
     } catch (err) {
-        log.error('Diploma print sheet error', err);
-        res.status(500).send('Internal server error');
+        return sendGraduationFailure(res, err, 'Diploma print sheet error');
     }
 });
+
+const durationText = minutes => [Math.floor(minutes / 60) && `${Math.floor(minutes / 60)} год`, minutes % 60 && `${minutes % 60} хв`].filter(Boolean).join(' ');
+
+const childrenText = count => countText(count, ['дитина', 'дитини', 'дітей']);
+
+/** What was agreed in the quote. The catalogue adds only descriptions: its later names, lengths and removals change nothing. */
+async function loadGraduationProposal(db, q, businessContext) {
+    const program = await loadGraduationProgram(db, q);
+    const booking = (await loadQuoteBookings(db, [q], businessContext)).get(q.booking_id);
+    const booked = isActiveQuoteBooking(booking);
+    // A quote without a date has only a default start, which the client was never offered.
+    const date = booked ? booking.date : graduationDateText(q.event_date);
+    const start = date ? routeTimeToMinutes(booked ? booking.time : q.event_start_time) : null;
+    const agreedEnd = routeTimeToMinutes(q.event_end_time);
+    const length = booked ? booking.duration
+        : start !== null && agreedEnd !== null && agreedEnd > start ? agreedEnd - start : program.duration;
+
+    const selected = (Array.isArray(q.selected_services) ? q.selected_services : [])
+        .map(item => (item && typeof item === 'object' ? item : { serviceId: item }));
+    const idOf = item => Number(item.serviceId ?? item.service_id ?? item.id);
+    const { rows } = await db.query(
+        `SELECT id, name, description, duration_min FROM graduation_services
+         WHERE id = ANY($1::int[]) AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        [selected.map(idOf).filter(Number.isSafeInteger), businessContext]
+    );
+    const catalogue = new Map(rows.map(row => [row.id, row]));
+    const timing = new Map((start === null ? program.timing : moveServiceTiming(program, start)).map(item => [idOf(item), item]));
+    const positions = selected.map(item => {
+        const known = catalogue.get(idOf(item));
+        const time = timing.get(idOf(item));
+        const minutes = Number(time?.durationMin ?? item.durationMin ?? known?.duration_min) || 0;
+        return {
+            name: item.name || known?.name || 'Послуга',
+            description: known?.description || '',
+            start: start === null ? null : routeTimeToMinutes(time?.startTime),
+            when: [start !== null && time?.startTime && time?.endTime ? `${time.startTime}–${time.endTime}` : '', minutes ? durationText(minutes) : '']
+                .filter(Boolean).join(' · ')
+        };
+    });
+    // By the clock; what has no time of its own, such as the entry, closes the list.
+    if (start !== null) positions.sort((a, b) => (a.start ?? 24 * 60) - (b.start ?? 24 * 60));
+    return {
+        positions,
+        when: date ? [new Date(`${date}T12:00:00Z`).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+            start === null ? '' : length ? `${minutesToTime(start)}–${minutesToTime(start + length)}` : `початок о ${minutesToTime(start)}`]
+            .filter(Boolean).join(', ') : '',
+        duration: length ? durationText(length) : ''
+    };
+}
 
 // GET /api/graduation/quotes/:id/proposal — генерація КП (HTML)
 // Query-token support for window.open lives in middleware/apiAuthBoundary.js.
@@ -1987,26 +2525,9 @@ router.get('/quotes/:id/proposal', requireGraduationWork, requireAction('export_
         const businessContext = graduationBusinessContext(req);
         const presentation = graduationBusinessPresentation(businessContext, req.user);
         const { id } = req.params;
-        const q = await getQuoteRow(pool, id, businessContext);
-        if (!q) {
-            return res.status(404).json({ error: 'Quote not found' });
-        }
-
-        const services = q.selected_services || [];
-
-        // Get service details
-        const serviceIds = services.map(s => s.serviceId || s.service_id);
-        let serviceDetails = [];
-        if (serviceIds.length > 0) {
-            const svcResult = await pool.query(
-                `SELECT * FROM graduation_services
-                 WHERE id = ANY($1::int[])
-                   AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-                 ORDER BY sort_order`,
-                [serviceIds, businessContext]
-            );
-            serviceDetails = svcResult.rows;
-        }
+        const q = await getGraduationQuoteOr404(id, res, businessContext);
+        if (!q) return;
+        const proposal = await loadGraduationProposal(pool, q, businessContext);
 
         let packageName = 'Індивідуальний випускний';
         if (q.package_id) {
@@ -2018,17 +2539,15 @@ router.get('/quotes/:id/proposal', requireGraduationWork, requireAction('export_
             if (pkg.rows.length > 0) packageName = pkg.rows[0].name;
         }
 
-        const totalDuration = serviceDetails.reduce((sum, s) => sum + (s.duration_min || 0), 0);
-
         const html = `<!DOCTYPE html>
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Комерційна пропозиція — ${packageName}</title>
+<title>Комерційна пропозиція — ${_escH(packageName)}</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-body{font-family:'Nunito',sans-serif;background:#0D0D0D;color:#fff;padding:40px 20px}
+body{font-family:'Nunito',sans-serif;background:#0D0D0D;color:#fff;padding:40px 20px;overflow-wrap:anywhere}
 .proposal{max-width:800px;margin:0 auto;background:linear-gradient(135deg,rgba(30,30,30,0.95),rgba(20,20,20,0.98));border-radius:24px;padding:48px;border:1px solid rgba(201,168,76,0.3)}
 h1{font-size:28px;color:#C9A84C;text-align:center;margin-bottom:8px}
 .subtitle{text-align:center;color:#999;margin-bottom:32px;font-size:16px}
@@ -2039,7 +2558,7 @@ h1{font-size:28px;color:#C9A84C;text-align:center;margin-bottom:8px}
 .services-list{margin:24px 0}
 .services-list h2{font-size:20px;color:#C9A84C;margin-bottom:16px}
 .service-item{background:rgba(255,255,255,0.04);border-radius:12px;padding:16px;margin-bottom:12px;border:1px solid rgba(255,255,255,0.06)}
-.service-item h3{font-size:16px;margin-bottom:6px;display:flex;justify-content:space-between}
+.service-item h3{font-size:16px;margin-bottom:6px;display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between}
 .service-item h3 span{color:#C9A84C}
 .service-item p{color:#aaa;font-size:13px;line-height:1.5}
 .total-block{background:linear-gradient(135deg,rgba(201,168,76,0.15),rgba(201,168,76,0.05));border-radius:16px;padding:24px;margin-top:24px;border:1px solid rgba(201,168,76,0.3);text-align:center}
@@ -2048,34 +2567,39 @@ h1{font-size:28px;color:#C9A84C;text-align:center;margin-bottom:8px}
 .total-block .duration{color:#999;margin-top:8px;font-size:14px}
 .footer{text-align:center;margin-top:32px;color:#666;font-size:13px}
 .footer a{color:#C9A84C}
-@media print{body{background:#fff;color:#333}.proposal{border:none;box-shadow:none}.service-item{border-color:#eee}.total-block{border-color:#C9A84C}}
+.print{display:block;min-height:44px;margin:24px auto 0;padding:10px 24px;border:0;border-radius:12px;background:#C9A84C;color:#0D0D0D;font:inherit;font-weight:700;cursor:pointer}
+.print:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media (max-width:520px){body{padding:12px}.proposal{padding:24px 16px}}
+@page{size:A4;margin:14mm}
+@media print{body{padding:0;background:#fff;color:#222}.proposal{max-width:none;padding:0;border:none;background:none;box-shadow:none}h1,.services-list h2,.service-item h3 span,.total-block .price{color:#6b5314}.subtitle,.service-item p,.total-block .duration,.footer{color:#444}.total-block .per-child{color:#222}.service-item{background:none;border-color:#ccc;break-inside:avoid}.total-block{background:none;border-color:#C9A84C;break-inside:avoid}.print{display:none}}
 </style>
 </head>
 <body>
 <div class="proposal">
 <h1>${_escH(presentation.proposalTitle)}</h1>
-<p class="subtitle">${packageName} — ${q.kids_count} дітей</p>
+<p class="subtitle">${_escH(packageName)} — ${childrenText(q.kids_count)}${proposal.when ? `<br>${_escH(proposal.when)}` : ''}</p>
 
 <div class="services-list">
 <h2>Програма свята</h2>
-${serviceDetails.map(s => `
+${proposal.positions.map(item => `
 <div class="service-item">
-<h3>${_escH(s.name)} <span>${s.duration_min ? s.duration_min + ' хв' : ''}</span></h3>
-<p>${_escH(s.description) || ''}</p>
+<h3>${_escH(item.name)} <span>${_escH(item.when)}</span></h3>
+<p>${_escH(item.description)}</p>
 </div>`).join('')}
 </div>
 
 <div class="total-block">
 <div class="price">${formatUAH(q.total_all)}</div>
-<div class="per-child">${formatUAH(q.total_per_child)} за дитину</div>
-${q.discount_percent > 0 ? `<div style="color:#4CAF50;margin-top:4px">Знижка: ${q.discount_percent}%</div>` : ''}
-<div class="duration">Тривалість: ${totalDuration} хв (${Math.round(totalDuration / 60 * 10) / 10} год)</div>
+<div class="per-child">${formatUAH(q.total_all / q.kids_count)} у середньому за дитину</div>
+${q.discount_percent > 0 ? `<div style="color:#4CAF50;margin-top:4px">Знижку ${Number(q.discount_percent).toLocaleString('uk-UA')}% враховано</div>` : ''}
+${proposal.duration ? `<div class="duration">Тривалість: ${proposal.duration}</div>` : ''}
 </div>
 
 <div class="footer">
 <p>${_escH(presentation.proposalFooter)}</p>
-<p>Пропозиція ${q.quote_number} від ${new Date(q.created_at).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })}</p>
+<p>Пропозиція ${_escH(q.quote_number)} від ${new Date(q.created_at).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })}</p>
 </div>
+<button type="button" class="print" onclick="window.print()">Друк або PDF</button>
 </div>
 </body>
 </html>`;
@@ -2177,29 +2701,24 @@ router.get('/customers/search', requireGraduationWork, async (req, res) => {
         const { q } = req.query;
         if (!q || q.length < 2) return res.json([]);
 
-        const result = await pool.query(
-            `SELECT id, name, phone, email FROM customers
-             WHERE (name ILIKE $1 OR phone ILIKE $1)
-               AND archived_at IS NULL
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             ORDER BY name LIMIT 10`,
-            [`%${q}%`, businessContext]
-        );
-        res.json(result.rows.map(r => ({
-            id: r.id,
-            name: r.name,
-            phone: r.phone,
-            email: r.email
-        })));
-    } catch (err) {
-        log.error('Customer search error', err);
-        res.json([]);
+        if (!pageCapabilityDecision(req.user, '/customers', 'GET').allowed) {
+            return res.status(403).json({ success: false, error: 'Пошук клієнтів недоступний' });
+        }
+        const search = buildCustomerSearchQuery({
+            query: q, businessContext, user: req.user, limit: 10, includeSocialIdentities: false
+        });
+        if (!search) return res.json([]);
+        const { rows } = await pool.query(search.sql, search.params);
+        return res.json(rows.map(({ id, name, phone }) => ({ id, name, phone })));
+    } catch {
+        return res.status(500).json({ success: false, error: 'Не вдалося виконати пошук клієнтів' });
     }
 });
 
+/** Kopecks are shown when there are any: a rounded sum would not match the agreed one. */
 function formatUAH(amount) {
-    if (!amount) return '0 ₴';
-    return Math.round(amount).toLocaleString('uk-UA') + ' ₴';
+    const value = Math.round((Number(amount) || 0) * 100) / 100;
+    return value.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴';
 }
 
 // --- Catalog auto-tasks on price changes ---
@@ -2642,6 +3161,7 @@ window.addEventListener('load', function() {
 });
 
 router.__test = {
+    quoteInputIssue,
     GRADUATION_BOOKING_CONTEXT_UNSUPPORTED,
     GRADUATION_BUSINESS_CONTEXT_UNAVAILABLE,
     GRADUATION_SINGLE_BUSINESS_REQUIRED,

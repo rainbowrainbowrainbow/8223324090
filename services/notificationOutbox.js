@@ -5,6 +5,7 @@ const { taskUrl, legacyDestination } = require('../js/task-links');
 const crypto = require('crypto');
 const { pool: defaultPool } = require('../db');
 const { isTrustedDisposableQaSource } = require('./disposableQa');
+const { isTelegramWorkOn, currentQueueWorker, startQueueHandoff } = require('./telegramWork');
 
 const NOTIFICATION_OUTBOX_STATUSES = Object.freeze([
     'pending',
@@ -522,19 +523,57 @@ function throwClaimConflict(row) {
     });
 }
 
+// Resolve tenancy from the task again at claim time, never from a worker payload.
+function deliveryPredicate(parameter) {
+    return `queue_epoch = ${parameter} AND telegram_queue_open(queue_company,queue_epoch)
+        AND EXISTS (SELECT 1 FROM tasks scope WHERE scope.id=notification_outbox.task_id
+                    AND scope.business_context=notification_outbox.queue_company)`;
+}
+
+// Query again after the initial selection or committed claim. A response may
+// include several companies. Withhold the entire page if any row lost its grant.
+async function handoffOutbox(options, events, result) {
+    const epoch = options.workerEpoch;
+    if (!currentQueueWorker(epoch)) return false;
+    if (!events.length) return true;
+    const sent = await startQueueHandoff(options.pool || defaultPool, epoch, async client => {
+        const { rows } = await client.query(
+            `SELECT event_id, queue_company, queue_epoch, status, claimed_by, locked_until
+             FROM notification_outbox
+             WHERE event_id = ANY($1::text[]) AND ${deliveryPredicate('$2')}
+               AND ($3::boolean IS FALSE OR (status = 'claimed' AND locked_until > clock_timestamp()))
+             ORDER BY id FOR SHARE`,
+            [events.map(event => event.event_id), epoch, result.claimed === true]
+        );
+        const current = new Map(rows.map(row => [row.event_id, row]));
+        return current.size === events.length && events.every(event => {
+            const row = current.get(event.event_id);
+            return row && row.queue_epoch === epoch && event.queue_epoch === epoch
+                && row.queue_company && row.queue_company === event.queue_company
+                && row.status === event.status && row.claimed_by === event.claimed_by
+                && row.locked_until?.valueOf() === event.locked_until?.valueOf();
+        });
+    }, () => { if (options.deliver) options.deliver(result); });
+    return sent && (typeof options.deliver === 'function' || currentQueueWorker(epoch));
+}
+
 async function findNotificationOutboxEventByEventId(eventId, options = {}) {
     const query = options.pool || defaultPool;
     const normalizedEventId = textOrNull(eventId);
     if (!normalizedEventId) return null;
 
+    const dispatch = Object.hasOwn(options, 'workerEpoch');
+    if (dispatch && !currentQueueWorker(options.workerEpoch)) return null;
     const result = await query.query(
         `SELECT *
          FROM notification_outbox
-         WHERE event_id = $1
+         WHERE event_id = $1 ${dispatch ? 'AND ' + deliveryPredicate('$2') : ''}
          LIMIT 1`,
-        [normalizedEventId]
+        dispatch ? [normalizedEventId, options.workerEpoch] : [normalizedEventId]
     );
-    return normalizeOutboxRow(result.rows?.[0] || null);
+    const event = normalizeOutboxRow(result.rows?.[0] || null);
+    if (dispatch && event && !await handoffOutbox(options, [event], event)) return null;
+    return event;
 }
 
 async function listNotificationOutboxEvents(filters = {}, options = {}) {
@@ -562,6 +601,10 @@ async function listNotificationOutboxEvents(filters = {}, options = {}) {
     }
 
     const cursor = normalizeCursor(filters.cursor);
+    // Rows from before the switch stay in the table, but nobody is asked to deliver them.
+    if (!currentQueueWorker(options.workerEpoch)) {
+        return { events: [], pagination: { limit, hasMore: false, nextCursor: null } };
+    }
     const whereParts = ['status = $1'];
     const params = [status];
 
@@ -578,6 +621,7 @@ async function listNotificationOutboxEvents(filters = {}, options = {}) {
         whereParts.push(`id > ${pushSqlParam(params, cursor)}`);
     }
 
+    whereParts.push(deliveryPredicate(pushSqlParam(params, options.workerEpoch)));
     const limitParam = pushSqlParam(params, limit + 1);
     const result = await query.query(
         `SELECT *
@@ -587,12 +631,15 @@ async function listNotificationOutboxEvents(filters = {}, options = {}) {
          LIMIT ${limitParam}`,
         params
     );
+    if (!currentQueueWorker(options.workerEpoch)) {
+        return { events: [], pagination: { limit, hasMore: false, nextCursor: null } };
+    }
     const rows = (result.rows || []).map(normalizeOutboxRow);
     const hasMore = rows.length > limit;
     const events = rows.slice(0, limit);
     const lastEvent = events[events.length - 1] || null;
 
-    return {
+    const page = {
         events,
         pagination: {
             limit,
@@ -600,6 +647,10 @@ async function listNotificationOutboxEvents(filters = {}, options = {}) {
             nextCursor: hasMore && lastEvent?.id ? String(lastEvent.id) : null
         }
     };
+    if (!await handoffOutbox(options, events, page)) {
+        return { events: [], pagination: { limit, hasMore: false, nextCursor: null } };
+    }
+    return page;
 }
 
 async function getNotificationOutboxStats(options = {}) {
@@ -680,6 +731,8 @@ async function claimNotificationOutboxEvent(eventId, input = {}, options = {}) {
     if (!normalizedEventId) {
         throw notificationOutboxHttpError(404, 'OUTBOX_EVENT_NOT_FOUND', 'notification_outbox event was not found');
     }
+    // The external worker takes a notice from here only to write it to Telegram.
+    if (!currentQueueWorker(options.workerEpoch)) throw notificationOutboxHttpError(409, 'OUTBOX_DELIVERY_OFF', 'Telegram delivery is switched off');
     const workerId = requireWorkerId(input.workerId || input.worker_id);
     const lockSeconds = normalizeLockSeconds(input.lockSeconds || input.lock_seconds);
 
@@ -691,19 +744,27 @@ async function claimNotificationOutboxEvent(eventId, input = {}, options = {}) {
              locked_until = NOW() + ($3::int * INTERVAL '1 second'),
              updated_at = NOW()
          WHERE event_id = $1
+           AND ${deliveryPredicate('$5')}
            AND status IN ('pending', 'failed', 'claimed')
            AND (available_at IS NULL OR available_at <= NOW())
            AND (status <> 'claimed' OR ($4::boolean AND (locked_until IS NULL OR locked_until <= NOW())))
          RETURNING *`,
-        [normalizedEventId, workerId, lockSeconds, options.allowExpiredClaim !== false]
+        [normalizedEventId, workerId, lockSeconds, options.allowExpiredClaim !== false, options.workerEpoch]
     );
+    if (claimed.rows?.length && !currentQueueWorker(options.workerEpoch)) {
+        throw notificationOutboxHttpError(409, 'OUTBOX_DELIVERY_OFF', 'Delivery paused during claim');
+    }
     if (claimed.rows?.length) {
-        return {
+        const result = {
             event: normalizeOutboxRow(claimed.rows[0]),
             claimed: true,
             workerId,
             lockSeconds
         };
+        if (!await handoffOutbox(options, [result.event], result)) {
+            throw notificationOutboxHttpError(409, 'OUTBOX_DELIVERY_OFF', 'Delivery paused during claim');
+        }
+        return result;
     }
 
     throwClaimConflict(await findNotificationOutboxEventByEventId(normalizedEventId, { pool: query }));
@@ -825,6 +886,9 @@ async function skipNotificationOutboxEvent(eventId, input = {}, options = {}) {
     if (!existing) {
         throw notificationOutboxHttpError(404, 'OUTBOX_EVENT_NOT_FOUND', 'notification_outbox event was not found');
     }
+    if (!currentQueueWorker(options.workerEpoch)) {
+        throw notificationOutboxHttpError(409, 'OUTBOX_DELIVERY_OFF', 'Telegram queue is paused');
+    }
     if (existing.status === 'skipped') {
         return {
             event: existing,
@@ -860,10 +924,12 @@ async function skipNotificationOutboxEvent(eventId, input = {}, options = {}) {
              last_error_code = $3,
              locked_until = NULL,
              updated_at = NOW()
-         WHERE event_id = $1
+         WHERE event_id = $1 AND ${deliveryPredicate('$4')}
+           AND status = $5 AND claimed_by IS NOT DISTINCT FROM $6
          RETURNING *`,
-        [normalizedEventId, reasonMessage, reasonCode]
+        [normalizedEventId, reasonMessage, reasonCode, options.workerEpoch, existing.status, existing.claimed_by]
     );
+    if (!updated.rows?.length) throw notificationOutboxHttpError(409, 'OUTBOX_DELIVERY_OFF', 'Delivery is paused or changed');
 
     return {
         event: normalizeOutboxRow(updated.rows?.[0] || existing),
@@ -951,6 +1017,8 @@ async function createNotificationOutboxEvent(input = {}, options = {}) {
 }
 
 async function emitTaskCreatedNotificationOutboxEvent(task = {}, options = {}) {
+    // The only reader of this queue writes to Telegram: a row made now would wait forever.
+    if (!isTelegramWorkOn()) return { created: false, reason: 'telegram_off' };
     const ownerUserId = normalizeOwnerUserId(task);
     if (!ownerUserId) {
         return { created: false, reason: 'no_owner_user_id' };

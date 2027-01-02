@@ -42,9 +42,12 @@
         <script src="js/booking-tickets.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/booking-banquet-detail.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/booking-activity-schedule.js?v=__APP_VERSION__" data-crm></script>
+        <script src="js/booking-form-parts.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/booking-price-controls.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/booking.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/booking-party-child.js?v=__APP_VERSION__" data-crm></script>
+        <script src="js/booking-chat-notes.js?v=__APP_VERSION__" data-crm></script>
+        <script src="js/chat-share.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/certificate-preview.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/certificate-image-export.js?v=__APP_VERSION__" data-crm></script>
         <script src="js/task-mode-policy.js?v=__APP_VERSION__" data-crm></script>
@@ -126,6 +129,8 @@
     <link rel="stylesheet" href="css/pages-shell.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/category-look.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/timeline-board.css?v=__APP_VERSION__">
+    <link rel="stylesheet" href="css/booking-chat-notes.css?v=__APP_VERSION__">
+    <link rel="stylesheet" href="css/chat-share.css?v=__APP_VERSION__">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -262,10 +267,10 @@
                     </svg>
                 <div class="login-brand">
                     <h1>Event Genix</h1>
-                    <p class="tagline">AI First CRM v0.86.76 — Чати, сповіщення та графік змін</p>
+                    <p class="tagline">AI First CRM v0.86.77 — Бронювання, робочі процеси та чат</p>
                 </div>
             </div>
-            <button type="button" id="changelogBtn" class="btn-changelog">Що нового у v0.86.76</button>
+            <button type="button" id="changelogBtn" class="btn-changelog">Що нового у v0.86.77</button>
             <form id="loginForm" class="login-form">
                 <div class="form-group">
                     <label for="username">Логін для входу</label>
@@ -723,6 +728,7 @@
                     </select>
                     <small id="bookingRoomHint" class="form-hint">Без кімнати бронювання не зберігається.</small>
                 </div>
+                <div id="bookingRoomPartyQuestion" class="booking-active-banquet-context is-mismatch hidden" role="group" aria-labelledby="bookingRoomPartyQuestionTitle" aria-live="polite" tabindex="-1" hidden></div>
 
                 <div class="booking-section-heading booking-section-heading--compact">
                     <div>
@@ -1208,7 +1214,8 @@
                         <div class="booking-menu-banquet-meta">
                             <div class="form-section">
                                 <label for="bookingDepositExpectedAmount">Сума завдатку</label>
-                                <input type="number" id="bookingDepositExpectedAmount" min="0" step="1" placeholder="0">
+                                <input type="text" inputmode="numeric" autocomplete="off" id="bookingDepositExpectedAmount" placeholder="0" aria-describedby="bookingDepositExpectedAmountHint">
+                                <small id="bookingDepositExpectedAmountHint" class="form-hint">Лише цілі гривні, без копійок.</small>
                             </div>
                             <div class="form-section">
                                 <label for="bookingDepositManagerStatus">Статус менеджера</label>
@@ -1600,17 +1607,18 @@
                 </div>
                 <!-- Telegram -->
                 <div class="settings-section" id="settingsTelegramSection">
-                    <h4>🤖 Telegram</h4>
+                    <h4 data-telegram-work-only>🤖 Telegram</h4>
+                    <h4 data-telegram-work-off>📣 Розсилка афіші</h4>
                     <details class="telegram-setup tg-subsection" id="settingsAfishaAnnouncements" hidden>
-                        <summary>Розсилка афіші та маршрути Telegram</summary>
-                        <form data-telegram-functions hidden>
+                        <summary><span data-telegram-work-only>Розсилка афіші та маршрути Telegram</span><span data-telegram-work-off>Кому надсилати афішу та акції</span></summary>
+                        <form data-telegram-functions data-telegram-work-only hidden>
                             <h5>Службовий бот Telegram</h5>
                             <label><input type="checkbox" name="animatorApprovals"> Погодження аніматорів на таймлайні</label><br>
                             <label><input type="checkbox" name="afishaAnnouncements"> Розсилка афіші та акцій у Telegram</label>
                             <div class="tg-btn-row"><button type="submit" class="btn-secondary">Зберегти функції</button></div>
                             <p data-telegram-functions-status role="status"></p>
                         </form>
-                        <div data-telegram-routing hidden>
+                        <div data-telegram-routing data-telegram-work-only hidden>
                             <h5>Маршрути Telegram</h5>
                             <details><summary>Групи й теми Telegram</summary>
                                 <p class="digest-hint">Якщо групи або теми немає в списку, надішліть у неї команду для службового бота. Потім відкрийте цей розділ знову.</p>
@@ -1623,7 +1631,7 @@
                         <div data-announcement-recipients></div>
                         <button type="button" class="btn-secondary" data-add-announcement-recipient disabled>Додати отримувача</button>
                     </details>
-                    <details class="telegram-setup tg-subsection">
+                    <details class="telegram-setup tg-subsection" data-telegram-work-only>
                         <summary>Адреса сповіщень за замовчуванням</summary>
                         <div class="form-group">
                             <label for="settingsTelegramChatId">Chat ID групи</label>
@@ -1637,7 +1645,7 @@
                         <button type="button" id="saveThreadIdBtn" class="btn-submit btn-purple">Зберегти Thread ID</button>
                     </details>
                     <!-- A4: Дайджест на сьогодні -->
-                    <div class="telegram-setup digest-section tg-subsection-lg">
+                    <div class="telegram-setup digest-section tg-subsection-lg" data-telegram-work-only>
                         <h4>📅 Дайджест «Розклад на сьогодні»</h4>
                         <p class="digest-hint">Відправляє список бронювань на поточний день.</p>
                         <div class="form-group">
@@ -1653,7 +1661,7 @@
                         </div>
                     </div>
                     <!-- A4b: Нагадування на завтра -->
-                    <div class="telegram-setup digest-section tg-subsection">
+                    <div class="telegram-setup digest-section tg-subsection" data-telegram-work-only>
                         <h4>⏰ Нагадування «Що буде завтра»</h4>
                         <p class="digest-hint">Відправляє список бронювань на наступний день. Завжди в один час.</p>
                         <div class="form-group">
@@ -1665,7 +1673,7 @@
                         </div>
                     </div>
                     <!-- A4c: Автовидалення повідомлень -->
-                    <div class="telegram-setup digest-section tg-subsection">
+                    <div class="telegram-setup digest-section tg-subsection" data-telegram-work-only>
                         <h4>🗑 Автовидалення повідомлень</h4>
                         <p class="digest-hint">Дайджести та нагадування видаляються автоматично через вказаний час.</p>
                         <div class="form-group tg-inline-group">
@@ -1678,7 +1686,7 @@
                         </div>
                     </div>
                     <!-- Checklist KPI reminder: where the personal reminder arrives -->
-                    <div class="telegram-setup digest-section tg-subsection">
+                    <div class="telegram-setup digest-section tg-subsection" data-telegram-work-only>
                         <h4>✅ Нагадування про чек-лист за годину до дедлайну</h4>
                         <p class="digest-hint">Отримують виконавець і керівник, який поставив задачу.</p>
                         <div class="form-group">
@@ -1690,7 +1698,7 @@
                             </select>
                         </div>
                     </div>
-                    <div class="tg-footer">
+                    <div class="tg-footer" data-telegram-work-only>
                         <button type="button" id="saveDigestTimeBtn" class="btn-submit btn-full">💾 Зберегти налаштування сповіщень</button>
                     </div>
                 </div>
@@ -1713,6 +1721,15 @@
                         <button type="button" class="btn btn-secondary btn-sm" id="settingsScheduleUnlockApproversSave">Зберегти погоджувачів</button>
                         <p class="digest-hint" id="settingsScheduleUnlockApproverStatus" role="status" aria-live="polite"></p>
                     </fieldset>
+                </section>
+                <section class="settings-section" id="settingsAddedChildrenPriceSection" hidden>
+                    <h4>👧 Діти, яких додали пізніше</h4>
+                    <p class="digest-hint">Свято завжди рахується за ціною, за якою його забронювали. Тут вибір лише для дітей, яких додали до програми потім, коли вона вже змінила ціну. Квитки це не змінює, збережені суми теж.</p>
+                    <fieldset class="settings-added-children" aria-label="Ціна програми для доданих дітей" aria-describedby="settingsAddedChildrenPriceStatus">
+                        <label><input type="radio" name="settingsAddedChildrenPrice" value="agreed"> За старою ціною, як у бронюванні</label>
+                        <label><input type="radio" name="settingsAddedChildrenPrice" value="current"> За новою ціною з каталогу</label>
+                    </fieldset>
+                    <p class="digest-hint" id="settingsAddedChildrenPriceStatus" role="status" aria-live="polite"></p>
                 </section>
                 <section class="settings-section" id="settingsWorkingHoursSection" hidden>
                     <h4>🕘 Робочий час компанії</h4>
@@ -1809,10 +1826,10 @@
                         <option value="tshirt_sizes">Уточнити розміри футболок</option>
                     </select>
                 </div>
-                <div class="form-group">
+                <div class="form-group" data-telegram-work-only>
                     <label><input type="checkbox" id="arSendTelegram"> Також надіслати в Telegram групу</label>
                 </div>
-                <div class="form-group">
+                <div class="form-group" data-telegram-work-only>
                     <label><input type="checkbox" id="arNotifyContractor" onchange="toggleContractorSelect()"> Надіслати підряднику</label>
                     <div id="arContractorSelectWrap" class="hidden" style="margin-top:8px">
                         <select id="arContractorId">
@@ -1838,20 +1855,20 @@
                 <input type="hidden" id="contractorEditId">
                 <div class="form-group">
                     <label for="contractorName">Ім'я / Назва</label>
-                    <input type="text" id="contractorName" placeholder="напр: Євгенія" required>
+                    <input type="text" id="contractorName" placeholder="Введіть ім’я підрядника" required>
                 </div>
                 <div class="form-group">
                     <label for="contractorSpecialty">Спеціалізація (через кому)</label>
                     <input type="text" id="contractorSpecialty" placeholder="напр: pinata_print, print">
                     <p class="form-hint">Категорії: pinata_print, tshirt_order, print, supplies, banner</p>
                 </div>
-                <div class="form-group">
+                <div class="form-group" data-telegram-work-only>
                     <label for="contractorTelegramId">Telegram Chat ID</label>
-                    <input type="text" id="contractorTelegramId" placeholder="напр: 622480549">
+                    <input type="text" id="contractorTelegramId" placeholder="Введіть Telegram Chat ID">
                 </div>
-                <div class="form-group">
+                <div class="form-group" data-telegram-work-only>
                     <label for="contractorTelegramUser">Telegram username</label>
-                    <input type="text" id="contractorTelegramUser" placeholder="напр: armonia_del_mundo">
+                    <input type="text" id="contractorTelegramUser" placeholder="Введіть Telegram username">
                 </div>
                 <div class="form-group">
                     <label for="contractorPhone">Телефон</label>

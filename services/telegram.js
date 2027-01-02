@@ -13,7 +13,9 @@ const {
     timelineBusinessContextSql
 } = require('./timelineBusinessScope');
 
-const { DEFAULT_BUSINESS_CONTEXT, companyGroup, moveCompanyGroup, ownNoticeGroup, refuseOtherCompany, sendsStandardNotices } = require('./outgoingCompany');
+const { DEFAULT_BUSINESS_CONTEXT, companyGroup, groupsForMessage, moveCompanyGroup, ownNoticeGroup, refuseOtherCompany, sendsStandardNotices } = require('./outgoingCompany');
+
+const { isTelegramWorkOn, telegramWorkRefusal, telegramQueueEpoch, startQueueHandoff } = require('./telegramWork');
 
 const log = createLogger('Telegram');
 
@@ -85,13 +87,16 @@ let webhookSet = false;
 let cachedBotUsername = null;
 
 async function telegramRequest(method, body, options = {}) {
+    const off = /^send/.test(method) ? telegramWorkRefusal(options) : null;
+    if (off) return off;
     const runtime = (options.ownedToken || options.operationalOnly) ? {} : await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
     if (body?.chat_id !== undefined) {
-        const own = await ownNoticeGroup({ company: options.company, chatId: body.chat_id, method, standardNotice: options.standardNotice });
+        const groups = await groupsForMessage(body.chat_id, method);
+        const own = await ownNoticeGroup({ company: options.company, chatId: body.chat_id, method, standardNotice: options.standardNotice, groups });
         if (own) body = { ...body, chat_id: own.chatId, message_thread_id: own.threadId || undefined };
         const refused = await refuseOtherCompany({
             company: options.company, recipientCompany: options.recipientCompany, standardNotice: options.standardNotice,
-            chatId: body.chat_id, method,
+            chatId: body.chat_id, method, groups,
             // A company without an own bot writes through the bot of Park.
             botCompany: runtime.botToken && runtime.botToken !== TELEGRAM_BOT_TOKEN
                 ? options.businessContext || options.business_context : null
@@ -127,7 +132,7 @@ async function telegramRequest(method, body, options = {}) {
         return Promise.reject(err);
     }
 
-    const answer = await new Promise((resolve, reject) => {
+    const send = () => new Promise((resolve, reject) => {
         inFlightCount++;
         const data = body ? JSON.stringify(body) : '';
         const options = {
@@ -192,6 +197,23 @@ async function telegramRequest(method, body, options = {}) {
         if (body) req.write(data);
         req.end();
     });
+    let pending;
+    if (Object.hasOwn(options, 'queueEpoch')) {
+        const began = await startQueueHandoff(pool, options.queueEpoch, async client => {
+            const { rows } = await client.query(
+                'SELECT telegram_queue_open($1, $2) AS permitted', [options.company, options.queueEpoch]
+            );
+            return rows[0]?.permitted === true;
+        }, () => {
+            pending = send();
+            // A fast rejection can arrive before the validation connection is released.
+            pending.catch(() => {});
+        });
+        if (!began) return { ok: false, reason: 'queue_paused' };
+    } else {
+        pending = send();
+    }
+    const answer = await pending;
     // Telegram gives a group a new number when it becomes a supergroup. The group of a company follows it.
     const movedTo = answer?.ok === false ? answer.parameters?.migrate_to_chat_id : null;
     if (movedTo && !options.moved && /^send/.test(method) && await moveCompanyGroup(body.chat_id, movedTo, options.company)) {
@@ -244,6 +266,8 @@ async function getConfiguredThreadId(settingKeys = ['telegram_thread_id']) {
 }
 
 async function sendTelegramMessage(chatId, text, options = {}) {
+    const off = telegramWorkRefusal(options);
+    if (off) return off;
     // v43.7.0: Short-circuit when no token to avoid log spam
     const runtime = await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
     if (!(runtime.botToken || TELEGRAM_BOT_TOKEN)) {
@@ -341,7 +365,7 @@ function bookingTelegramBusinessContext(booking = {}, extra = {}) {
 }
 
 // The number of the message is stored only for the group of Park, so here every notice is a new message.
-async function notifyCompanyGroup(chatId, text, bookingId, businessContext) {
+async function notifyCompanyGroup(chatId, text, bookingId, businessContext, started) {
     const parkChat = await getConfiguredChatId();
     if (bookingId && parkChat) {
         const { rows: [stored] } = await pool.query(
@@ -353,10 +377,13 @@ async function notifyCompanyGroup(chatId, text, bookingId, businessContext) {
         }
     }
     const result = await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true });
-    if (!result?.ok) enqueueRetry(chatId, text, null, businessContext);
+    if (!result?.ok) await enqueueRetry(chatId, text, null, businessContext, started, result?.ok !== false);
 }
 
 async function notifyTelegram(type, booking, extra = {}) {
+    // Off: neither the digest nor the retry queue may collect notices that nobody will send.
+    if (!isTelegramWorkOn()) return;
+    const started = Date.now();
     try {
         const businessContext = bookingTelegramBusinessContext(booking, extra);
         // The group and its digest belong to Park.
@@ -368,15 +395,25 @@ async function notifyTelegram(type, booking, extra = {}) {
         }
 
         const bookingId = booking.id || extra.bookingId;
-        const own = await companyGroup(businessContext);
-        if (own) return await notifyCompanyGroup(own.chatId, text, bookingId, businessContext);
+        let own;
+        try {
+            own = await companyGroup(businessContext);
+        } catch (err) {
+            // Not known is not "no group": neither the group of Park nor its digest may get the notice. It is tried again.
+            log.error('Notice waits: the group of the company is not known', { company: businessContext, code: err.code });
+            return enqueueRetry(null, text, type === 'delete' ? null : bookingId, businessContext, started);
+        }
+        if (own) return await notifyCompanyGroup(own.chatId, text, bookingId, businessContext, started);
 
         // v22.18: Check digest mode — queue instead of sending instantly
         try {
             const { queueNotification } = require('./notificationDigest');
             const queued = await queueNotification(text, booking.id || extra.bookingId, type, businessContext);
             if (queued === 'queued') return; // Will be sent in digest batch
-        } catch { /* digest not available, proceed with instant */ }
+        } catch {
+            log.warn('Digest state unknown; no automatic fallback delivery');
+            return;
+        }
 
         const chatId = await getConfiguredChatId();
         if (!chatId) {
@@ -407,7 +444,8 @@ async function notifyTelegram(type, booking, extra = {}) {
             if (existingMsgId) {
                 await deleteTelegramMessage(chatId, existingMsgId);
             }
-            await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true });
+            const last = await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true });
+            if (last?.retryable) await enqueueRetry(null, text, null, businessContext, started);
             return;
         }
 
@@ -419,28 +457,58 @@ async function notifyTelegram(type, booking, extra = {}) {
             );
         } else if (!result || !result.ok) {
             // v19.15: Queue for retry if send failed
-            enqueueRetry(chatId, text, bookingId, businessContext);
+            await enqueueRetry(chatId, text, bookingId, businessContext, started, result?.ok !== false);
         }
     } catch (err) {
         log.error(`Notify error: ${err.message}`);
     }
 }
 
-// v19.15: Enqueue failed notification for retry
-function enqueueRetry(chatId, text, bookingId, businessContext = DEFAULT_TIMELINE_CONTEXT) {
-    if (_retryQueue.length >= RETRY_MAX_QUEUE) {
-        log.warn('Retry queue full, dropping oldest notification');
-        _retryQueue.shift();
-    }
-    _retryQueue.push({
-        chatId,
-        text,
-        bookingId,
+// Persist first. RAM is a bounded scheduler for this generation only.
+// No old, unapproved, over-capacity or uncertain row is automatically reloaded.
+async function enqueueRetry(chatId, text, bookingId, businessContext = DEFAULT_TIMELINE_CONTEXT, started = Date.now(), uncertain = false) {
+    const item = {
+        id: crypto.randomUUID(), chatId, text, bookingId,
         businessContext: normalizeTimelineContext(businessContext),
-        attempt: 0,
-        nextRetry: Date.now() + RETRY_DELAYS[0]
-    });
-    log.info(`Notification queued for retry (queue size: ${_retryQueue.length})`);
+        attempt: 0, nextRetry: Date.now() + RETRY_DELAYS[0]
+    };
+    try {
+        const { rows: [saved] } = await pool.query(
+            `INSERT INTO telegram_booking_retries (id,queue_company,chat_id,body,booking_id,due_at,created_at,outcome)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING queue_epoch`,
+            [item.id, item.businessContext, chatId, text, bookingId, new Date(item.nextRetry), new Date(started), uncertain ? 'uncertain' : null]
+        );
+        if (uncertain || !saved?.queue_epoch || saved.queue_epoch !== telegramQueueEpoch()) return;
+        if (_retryQueue.length >= RETRY_MAX_QUEUE) {
+            log.warn('Retry saved for review; local timer capacity reached');
+            return;
+        }
+        _retryQueue.push({ ...item, epoch: saved.queue_epoch });
+    } catch {
+        log.error('Telegram retry storage unavailable; automatic retry refused');
+    }
+}
+
+async function claimRetry(item, now) {
+    if (!item.epoch || item.epoch !== telegramQueueEpoch()) return false;
+    const { rows } = await pool.query(
+        `UPDATE telegram_booking_retries SET claimed_at=clock_timestamp()
+         WHERE id=$1 AND queue_company=$2 AND queue_epoch=$3 AND attempt=$4 AND due_at <= $5
+           AND outcome IS NULL AND claimed_at IS NULL AND telegram_queue_open(queue_company,queue_epoch)
+         RETURNING id`,
+        [item.id,item.businessContext,item.epoch,item.attempt,new Date(now)]
+    );
+    return rows.length === 1 && rows[0].id === item.id && item.epoch === telegramQueueEpoch();
+}
+
+async function recordRetry(item, outcome) {
+    const result = await pool.query(
+        `UPDATE telegram_booking_retries SET outcome=$2, attempt=$3, due_at=$4, message_id=$5,
+            claimed_at=CASE WHEN $2::text IS NULL THEN NULL ELSE claimed_at END
+         WHERE id=$1 AND queue_epoch=$6 AND claimed_at IS NOT NULL AND outcome IS NULL RETURNING id`,
+        [item.id,outcome,item.attempt,new Date(item.nextRetry),item.messageId || null,item.epoch]
+    );
+    if (result.rows.length !== 1) throw new Error('Telegram retry receipt not recorded');
 }
 
 function removeRetryItem(item) {
@@ -459,7 +527,7 @@ async function updateRetriedBookingMessageId(messageId, bookingId, businessConte
 
 // v19.15: Process retry queue — called by scheduler
 async function processRetryQueue(deps = {}) {
-    if (isProcessingRetryQueue) {
+    if (isProcessingRetryQueue || !telegramQueueEpoch()) {
         return { skipped: true, processed: 0, succeeded: 0, failed: 0, dropped: 0 };
     }
 
@@ -471,13 +539,32 @@ async function processRetryQueue(deps = {}) {
         const ready = _retryQueue.filter(item => item.nextRetry <= now);
         const summary = { skipped: false, processed: 0, succeeded: 0, failed: 0, dropped: 0 };
         for (const item of ready) {
+            if (!await claimRetry(item, now)) continue;
             summary.processed++;
+            let outcome = 'sent';
             try {
                 if (item.messageId == null) {
-                    const result = await sendMessage(item.chatId, item.text, { company: item.businessContext, standardNotice: true, retries: 1 });
-                    if (!result?.ok) throw new Error('Retry send failed');
-                    const moved = result.result?.chat && String(result.result.chat.id) !== String(item.chatId);
-                    if (item.bookingId && !moved && result.result?.message_id != null) {
+                    const chatId = item.chatId || await getConfiguredChatId();
+                    if (item.epoch !== telegramQueueEpoch()) break;
+                    let result;
+                    try {
+                        result = await sendMessage(chatId, item.text, { company: item.businessContext, standardNotice: true, retries: 1, queueEpoch: item.epoch });
+                    } catch {
+                        // A lost reply may already represent a successful send.
+                        result = null;
+                    }
+                    if (result?.reason === 'queue_paused') {
+                        // Retain the claim for review without a send receipt or a new timer.
+                        removeRetryItem(item);
+                        summary.failed++;
+                        continue;
+                    }
+                    if (typeof result?.ok !== 'boolean') {
+                        summary.failed++;
+                        outcome = 'uncertain';
+                    } else if (!result.ok) throw new Error('Retry send failed');
+                    const moved = result?.result?.chat && String(result.result.chat.id) !== String(chatId);
+                    if (item.bookingId && !moved && result?.result?.message_id != null) {
                         // Delivery is final. From here on only retry the local write.
                         item.messageId = result.result.message_id;
                         item.attempt = 0;
@@ -486,20 +573,23 @@ async function processRetryQueue(deps = {}) {
                 if (item.messageId != null) {
                     await updateBookingMessageId(item.messageId, item.bookingId, item.businessContext, item.attempt > 0);
                 }
-                removeRetryItem(item);
-                summary.succeeded++;
+                if (outcome === 'sent') summary.succeeded++;
             } catch (err) {
                 summary.failed++;
                 const delay = RETRY_DELAYS[item.attempt++];
                 const linking = item.messageId != null;
                 if (linking ? delay == null : item.attempt >= RETRY_DELAYS.length) {
-                    removeRetryItem(item);
+                    outcome = 'exhausted';
                     summary.dropped++;
                     log.error(`Retry exhausted for bookingId=${item.bookingId} (${linking ? 'link' : 'send'})`);
                 } else {
+                    outcome = null;
                     item.nextRetry = now + (linking ? delay : RETRY_DELAYS[item.attempt]);
                 }
             }
+            // Receipt failure leaves the claim held. Do not retry a provider send on a write error.
+            await recordRetry(item, outcome);
+            if (outcome) removeRetryItem(item);
         }
         return summary;
     } finally {
@@ -512,6 +602,7 @@ function resetRetryQueueForTests(items = []) {
     isProcessingRetryQueue = false;
     for (const item of items) {
         _retryQueue.push({
+            id: item.id || crypto.randomUUID(), epoch: item.epoch,
             chatId: item.chatId,
             text: item.text,
             bookingId: item.bookingId || null,
@@ -652,6 +743,8 @@ async function getTelegramChatId() {
  * Used for certificate image notifications.
  */
 async function sendTelegramPhoto(chatId, photoBuffer, caption, options = {}) {
+    const off = telegramWorkRefusal(options);
+    if (off) return off;
     const refused = await refuseOtherCompany({ company: options.company, recipientCompany: options.recipientCompany, chatId, method: 'sendPhoto' });
     if (refused) return refused;
     // Circuit breaker check
@@ -751,6 +844,8 @@ async function sendTelegramPhoto(chatId, photoBuffer, caption, options = {}) {
  * (reply_markup) are JSON-encoded. Resolves to the Bot API JSON answer.
  */
 async function sendTelegramAudio(fields, file, options = {}) {
+    const off = telegramWorkRefusal(options);
+    if (off) return off;
     const refused = await refuseOtherCompany({ company: options.company, chatId: fields?.chat_id, method: 'sendAudio' });
     if (refused) return refused;
     if (isCircuitOpen()) {

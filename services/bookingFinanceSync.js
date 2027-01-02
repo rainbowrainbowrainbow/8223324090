@@ -48,6 +48,11 @@ function firstCleanText(source, keys, maxLength) {
     return null;
 }
 
+function isNetOffer(booking) {
+    const offer = (booking?.extra_data ?? booking?.extraData)?.promotion;
+    return offer?.source === 'code' && offer.roundingPolicy === 'net-half-up-v1';
+}
+
 function bookingFinanceEligibility(booking = {}, options = {}) {
     const rawContext = firstValue(
         options,
@@ -142,8 +147,8 @@ function buildBookingFinanceRecord(booking = {}, options = {}, eligibility = boo
             'BOOKING_FINANCE_BOOKING_ID_REQUIRED'
         );
     }
-    // This adapter writes whole UAH to int4.
-    if (!Number.isSafeInteger(eligibility.amount) || eligibility.amount <= 0 || eligibility.amount > 2147483647) {
+    // A decimal amount is eligible only on the server's versioned booking snapshot.
+    if ((!isNetOffer(booking) && !Number.isSafeInteger(eligibility.amount)) || eligibility.amount <= 0 || eligibility.amount > 2147483647) {
         throw new BookingFinanceSyncError(
             'Booking finance amount must be a positive int4 in whole UAH',
             'BOOKING_FINANCE_AMOUNT_INVALID',
@@ -401,6 +406,9 @@ async function upsertBookingFinanceInTransaction(client, booking = {}, options =
     assertTransactionClient(client);
     const eligibility = bookingFinanceEligibility(booking, options);
     if (!eligibility.eligible) {
+        if (isNetOffer(booking) && eligibility.reason === 'invalid_amount') {
+            throw new BookingFinanceSyncError('Invalid net amount', 'BOOKING_FINANCE_AMOUNT_INVALID');
+        }
         return {
             applied: false,
             action: 'skipped',
@@ -481,7 +489,7 @@ async function syncBookingFinanceInTransaction(client, booking = {}, options = {
     if (!eligibility.eligible) {
         if (eligibility.removeExisting) {
             const removeStep = () => removeBookingFinanceInTransaction(client, eligibility);
-            if (options.optional === false) return removeStep();
+            if (options.optional === false || isNetOffer(booking)) return removeStep();
             return runOptionalBookingFinanceStep(
                 client,
                 options.label || 'Booking finance synchronization',
@@ -493,6 +501,9 @@ async function syncBookingFinanceInTransaction(client, booking = {}, options = {
                 }
             );
         }
+        if (isNetOffer(booking) && eligibility.reason === 'invalid_amount') {
+            throw new BookingFinanceSyncError('Invalid net amount', 'BOOKING_FINANCE_AMOUNT_INVALID');
+        }
         return {
             applied: false,
             action: 'skipped',
@@ -501,7 +512,8 @@ async function syncBookingFinanceInTransaction(client, booking = {}, options = {
             businessContext: eligibility.businessContext
         };
     }
-    if (options.optional === false) {
+    // A missing income row would make the saved quote disagree with finance.
+    if (options.optional === false || isNetOffer(booking)) {
         return upsertBookingFinanceInTransaction(client, booking, options);
     }
     return runOptionalBookingFinanceStep(

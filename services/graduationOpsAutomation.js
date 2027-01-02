@@ -7,6 +7,7 @@ const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox
 const { isTerminalOrArchived, taskActiveWorkSql, taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { pickShiftTaskOwner, shiftOwnerFields, workdayMoments } = require('./shiftTaskOwner');
 
+const { isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('GraduationOpsAutomation');
 
 const SOURCE_ROSTER_MISSING = 'grad_roster_missing';
@@ -18,6 +19,8 @@ const AUTOMATION_PRINT = 'diploma_print_reminder';
 const AUTOMATION_CAPSULE = 'capsule_prep';
 
 const ACTIVE_TASK_SQL = "COALESCE(status, 'todo') NOT IN ('done','archived','cancelled')";
+// Tasks begin when the customer agreed, not while a quote is still being put together.
+const AGREED_STATUSES = new Set(['approved', 'booked']);
 const LEADERSHIP_ROLES = ['creator', 'director', 'vice_director', 'senior_manager'];
 
 function graduationAutomationBusinessContext(value) {
@@ -182,6 +185,8 @@ function buildGraduationSegments(services = [], serviceTiming = [], eventStartTi
     const baseMin = timeTextToMinutes(eventStartTime);
     let cursor = 0;
     return buildGraduationTimelineItems(services, serviceTiming)
+        // An entry ticket has no length of its own: it must not take fifteen minutes of the programme.
+        .filter(item => item.durationMin > 0 || (item.startTime && item.endTime))
         .map((item, index) => {
             const startMin = timeTextToMinutes(item.startTime);
             const endMin = timeTextToMinutes(item.endTime);
@@ -295,6 +300,7 @@ async function loadQuoteContext(query, quoteId, businessContext = null) {
     const quoteResult = await query.query(
         `SELECT q.*, q.event_date::text AS event_date_text, p.name AS child_pack_name, p.diploma_context_text, p.wording_mode,
                 b.date AS booking_date, b.time AS booking_time, b.created_by AS booking_created_by,
+                COALESCE(b.status, 'confirmed') <> 'cancelled' AND b.id IS NOT NULL AS booking_alive,
                 COUNT(c.id)::int AS children_count
          FROM graduation_quotes q
          LEFT JOIN graduation_child_packs p
@@ -314,13 +320,17 @@ async function loadQuoteContext(query, quoteId, businessContext = null) {
     if (!quote) return null;
     const quoteBusinessContext = graduationAutomationBusinessContext(quote.business_context || scopedContext);
     const services = await hydrateSelectedServices(query, quote.selected_services || [], quote.package_id || null, quoteBusinessContext);
+    // The date of a cancelled event says nothing about the next one.
+    const booking = quote.booking_alive === false ? {} : quote;
     return {
         quote,
+        status: String(quote.status || 'draft').toLowerCase(),
+        bookingLost: Boolean(quote.booking_id) && quote.booking_alive === false,
         businessContext: quoteBusinessContext,
         services,
         childrenCount: Number(quote.children_count || 0),
-        eventDate: quote.booking_date || quote.event_date_text || null,
-        eventTime: quote.booking_time || quote.event_start_time || null,
+        eventDate: booking.booking_date || quote.event_date_text || null,
+        eventTime: booking.booking_time || quote.event_start_time || null,
         bookingId: quote.booking_id || null,
         managerUsername: quote.created_by || quote.booking_created_by || null
     };
@@ -876,6 +886,30 @@ async function ensureCapsulePrepTask(query, context, actor = {}, outboxOptions =
     return task;
 }
 
+/** Closes what is still open. Work that a person finished stays as it is. */
+async function stopGraduationTasks(query, context, reason) {
+    for (const [sourceType, key] of [[SOURCE_ROSTER_MISSING, AUTOMATION_ROSTER], [SOURCE_PRINT_REMINDER, AUTOMATION_PRINT],
+        [SOURCE_CAPSULE_PREP, AUTOMATION_CAPSULE]]) {
+        const closed = await cancelAutomationTask(query, sourceType, context.quote.id, reason, context.businessContext);
+        await upsertAutomationState(query, context.quote.id, key, {
+            bookingId: context.bookingId,
+            state: 'cancelled',
+            taskId: closed?.id || null,
+            businessContext: context.businessContext,
+            payload: { cancelled: true }
+        });
+    }
+}
+
+/** Why this graduation needs no tasks any more, or null. */
+function graduationStopReason(context, options) {
+    if (context.status === 'cancelled') return 'graduation quote cancelled';
+    // A cancelled booking leaves its quote booked until somebody books it again.
+    if (context.status === 'booked' && (options.bookingCancelled || context.bookingLost)) return 'graduation booking cancelled';
+    if (options.reason === 'quote_status' && !AGREED_STATUSES.has(context.status)) return 'graduation quote not agreed';
+    return null;
+}
+
 async function syncGraduationOpsForQuote(quoteId, options = {}) {
     const query = options.query || pool;
     const actor = options.actor || {};
@@ -890,33 +924,17 @@ async function syncGraduationOpsForQuote(quoteId, options = {}) {
     if (!context) return { success: false, reason: 'quote_not_found', quoteId };
     const businessContext = context.businessContext;
 
-    if (String(context.quote.status || '').toLowerCase() === 'cancelled') {
-        const closedRoster = await cancelAutomationTask(query, SOURCE_ROSTER_MISSING, context.quote.id, 'graduation quote cancelled', businessContext);
-        const closedPrint = await cancelAutomationTask(query, SOURCE_PRINT_REMINDER, context.quote.id, 'graduation quote cancelled', businessContext);
-        const closedCapsule = await cancelAutomationTask(query, SOURCE_CAPSULE_PREP, context.quote.id, 'graduation quote cancelled', businessContext);
-        await upsertAutomationState(query, context.quote.id, AUTOMATION_ROSTER, {
-            bookingId: context.bookingId,
-            state: 'cancelled',
-            taskId: closedRoster?.id || null,
-            businessContext,
-            payload: { cancelled: true }
-        });
-        await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {
-            bookingId: context.bookingId,
-            state: 'cancelled',
-            taskId: closedPrint?.id || null,
-            businessContext,
-            payload: { cancelled: true }
-        });
-        await upsertAutomationState(query, context.quote.id, AUTOMATION_CAPSULE, {
-            bookingId: context.bookingId,
-            state: 'cancelled',
-            taskId: closedCapsule?.id || null,
-            businessContext,
-            payload: { cancelled: true }
-        });
+    const stopReason = graduationStopReason(context, options);
+    if (stopReason) {
+        await stopGraduationTasks(query, context, stopReason);
         return { success: true, quoteId: context.quote.id, businessContext, readiness: { cancelled: true } };
     }
+    // Before the agreement nothing new appears; a task that is already open stays correct.
+    const wanted = async sourceType => {
+        if (AGREED_STATUSES.has(context.status)) return true;
+        const existing = await findAutomationTask(query, sourceType, context.quote.id, businessContext);
+        return Boolean(existing) && !isTerminalOrArchived(existing);
+    };
 
     const diplomaPresent = hasDiplomaService(context.services);
     const capsulePresent = hasCapsuleService(context.services);
@@ -924,7 +942,7 @@ async function syncGraduationOpsForQuote(quoteId, options = {}) {
     const tasks = {};
 
     if (diplomaPresent && !rosterReady) {
-        tasks.missingRoster = await ensureMissingRosterTask(query, context, actor, outboxOptions);
+        if (await wanted(SOURCE_ROSTER_MISSING)) tasks.missingRoster = await ensureMissingRosterTask(query, context, actor, outboxOptions);
     } else {
         const closed = await completeAutomationTask(query, SOURCE_ROSTER_MISSING, context.quote.id, rosterReady ? 'roster_ready' : 'diploma_removed', rosterReady ? 'ready' : 'cancelled', businessContext);
         await upsertAutomationState(query, context.quote.id, AUTOMATION_ROSTER, {
@@ -937,7 +955,7 @@ async function syncGraduationOpsForQuote(quoteId, options = {}) {
     }
 
     if (diplomaPresent) {
-        tasks.printReminder = await ensurePrintReminderTask(query, context, rosterReady, actor, outboxOptions);
+        if (await wanted(SOURCE_PRINT_REMINDER)) tasks.printReminder = await ensurePrintReminderTask(query, context, rosterReady, actor, outboxOptions);
     } else {
         const cancelled = await cancelAutomationTask(query, SOURCE_PRINT_REMINDER, context.quote.id, 'diploma service removed', businessContext);
         await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {
@@ -950,7 +968,7 @@ async function syncGraduationOpsForQuote(quoteId, options = {}) {
     }
 
     if (capsulePresent) {
-        tasks.capsulePrep = await ensureCapsulePrepTask(query, context, actor, outboxOptions);
+        if (await wanted(SOURCE_CAPSULE_PREP)) tasks.capsulePrep = await ensureCapsulePrepTask(query, context, actor, outboxOptions);
     } else {
         const cancelled = await cancelAutomationTask(query, SOURCE_CAPSULE_PREP, context.quote.id, 'capsule service removed', businessContext);
         await upsertAutomationState(query, context.quote.id, AUTOMATION_CAPSULE, {
@@ -976,6 +994,16 @@ async function syncGraduationOpsForQuote(quoteId, options = {}) {
         },
         tasks
     };
+}
+
+/** For the transaction that cancels or deletes a booking: its graduation needs no preparation from this moment. */
+async function stopGraduationOfBooking(client, bookingId, businessContext) {
+    const { rows } = await client.query(
+        `SELECT id FROM graduation_quotes
+         WHERE booking_id = $1 AND status = 'booked' AND COALESCE(business_context, 'event_genix') = $2`,
+        [bookingId, graduationAutomationBusinessContext(businessContext)]
+    );
+    for (const { id } of rows) await syncGraduationOpsForQuote(id, { query: client, businessContext, bookingCancelled: true });
 }
 
 async function syncGraduationOpsForUpcoming(options = {}) {
@@ -1021,6 +1049,8 @@ async function syncGraduationOpsForUpcoming(options = {}) {
 }
 
 async function dispatchDuePrintReminders(options = {}) {
+    // Off: the reminder stays due instead of being stored as sent. The print task in CRM is created as before.
+    if (!isTelegramWorkOn()) return { sent: 0, blocked: 0 };
     const query = options.query || pool;
     const todayResult = await query.query("SELECT (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text AS today");
     const today = todayResult.rows[0]?.today;
@@ -1100,7 +1130,9 @@ async function dispatchDuePrintReminders(options = {}) {
                 ? `PDF: ${artifactUrl}`
                 : 'Блокер: список дітей ще не заповнений, PDF не готовий.'
         ].join('\n');
-        await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true, silent: false });
+        const delivery = await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true, silent: false });
+        // The group of the company is not known now: the reminder stays due for the next run.
+        if (delivery?.retryable) continue;
         await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {
             bookingId: context.bookingId,
             state: rosterReady ? 'sent' : 'blocked',
@@ -1118,6 +1150,7 @@ async function dispatchDuePrintReminders(options = {}) {
 }
 
 module.exports = {
+    stopGraduationOfBooking,
     resolveFirstUserByRoles,
     AUTOMATION_CAPSULE,
     AUTOMATION_PRINT,

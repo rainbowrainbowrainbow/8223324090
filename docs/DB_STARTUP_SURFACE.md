@@ -62,8 +62,8 @@ new Task 22 ownership migration can run:
 - `tasks.deadline`: migration `243` uses it in workload indexes.
 - `tasks.dependency_ids`: migration `313` reads it for the canonical task
   dependency backfill.
-- `staff.telegram_username`: `seedStaff()` inserts it during the first
-  startup pass before migrations.
+- `staff.telegram_username`: retained as a startup compatibility column.
+  The startup initializer does not seed staff, schedules, or contractors.
 
 ## Current Startup Indexes, Functions And Triggers
 
@@ -124,7 +124,7 @@ strategy or a proven historical dependency cleanup.
 
 ## Wave 1 Ownership Removed From Startup
 
-On 2026-08-26, the first startup-surface reduction removed only compatibility
+The startup-surface reduction removed only compatibility
 SQL whose complete durable schema already exists in migrations:
 
 - `244_user_action_permission_overrides.sql` owns `users.action_allowlist`,
@@ -151,16 +151,14 @@ starts serving authenticated routes.
 | `legacyUserResetMarker` | `db/index.js` | auth | mark-only | Marks `007_upsert_users_v12_5`; hardcoded reset remains disabled. |
 | `legacyAnnaArtemMarker` | `db/index.js` | auth | mark-only | Marks `008_add_anna_artem`; legacy shared users remain disabled. |
 | `productsSeed` | `db/index.js` | products | seed-if-empty | Seeds the legacy product catalog only if `products` is empty. |
-| `staffAndScheduleSeed` | `db/index.js` | staff | seed-if-empty | Seeds demo staff and rolling schedule only if `staff` is empty. |
 | `automationRulesSeed` | `db/index.js` | automation | seed-if-empty | Seeds three default automation rules only if empty. |
-| `contractorZhenyaSeed` | `db/index.js` | contractors | legacy-seed-marker | Legacy contractor seed marker `008_seed_contractor_zhenya`. |
 | `openclawUserBootstrap` | `db/index.js` | openclaw | env-gated-marker | Requires `OPENCLAW_BOOTSTRAP_PASSWORD`; marks `009_seed_user_openclaw`. |
 | `financeCategoriesSeed` | `db/index.js` | finance | seed-if-empty | Seeds finance categories only if empty. |
 | `greetingCacheStartupDelete` | `server.js` | kleshnya | startup-data-delete | Clears daily greeting cache on startup. |
 
 In a copy prepared by `scripts/prepare-clean-install.js` (`settings` key
-`installation_profile`), `productsSeed`, `staffAndScheduleSeed`,
-`automationRulesSeed` and `contractorZhenyaSeed` do not run. A new seed, here or
+`installation_profile`), `productsSeed`,
+and `automationRulesSeed` do not run. A new seed, here or
 in a migration, needs its table listed in `config/cleanInstallTables.js`; see
 `docs/specs/clean-start.md`.
 

@@ -57,6 +57,8 @@ const FISCAL_PHASE1_OPERATOR_ACCESS = Object.freeze(['creator', 'director', 'acc
 const CASHIER_PRO_OPERATOR_ACCESS = Object.freeze(['creator', 'director', 'accountant', 'manager', 'senior_manager', 'admin']);
 const CASHIER_PRO_APPROVER_ACCESS = Object.freeze(['creator', 'director', 'accountant', 'manager', 'senior_manager']);
 const FISCAL_AUDIT_ACCESS = Object.freeze(['creator', 'director', 'accountant', 'manager', 'senior_manager', 'art_director']);
+// ACCESS-2026-12-31-procurement-roles: who buys for the park. Managers have nothing to do with purchases.
+const PROCUREMENT_ACCESS = Object.freeze(['creator', 'director', 'vice_director', 'accountant', 'art_director', 'admin']);
 const PAYROLL_VIEW_ROLES = Object.freeze(['creator', 'director', 'vice_director', 'hr', 'accountant']);
 const PAYROLL_REVERSE_CLOSE_ROLES = Object.freeze(['creator', 'director', 'accountant']);
 const PAYROLL_RULE_ROLES = Object.freeze(['creator', 'director', 'hr', 'accountant']);
@@ -300,6 +302,14 @@ const PAGE_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/chat.js', '/api/chat', null)]
     }),
     page({
+        key: '/agents', label: 'Агенти', group: 'today', canonicalPath: '/agents',
+        defaultRoles: ALL_STAFF, risk: 'medium', sidebarLinks: ['/agents'],
+        frontendConsumers: [source('agents.html', 'js/auth.js')],
+        backendConsumers: [source('services/agentWork/settings.js', "canOpen(person, '/agents')", { enforces: true })],
+        apiConsumers: [api('routes/agent-work.js', '/api/agent-work/v1', null)],
+        notes: 'Empty and hidden until the creator or director turns AI agents on in this business (ai_agent_settings). ACCESS-2026-12-30-ai-agents.'
+    }),
+    page({
         key: '/chat-settings', label: 'Налаштування чату', group: 'system', canonicalPath: '/chat-settings',
         defaultRoles: ['creator', 'director'], risk: 'critical',
         frontendConsumers: [source('chat-settings.html', 'js/auth.js')],
@@ -368,7 +378,7 @@ const PAGE_PERMISSIONS = Object.freeze([
     }),
     page({
         key: '/warehouse', label: 'Склад', group: 'system', canonicalPath: '/warehouse',
-        defaultRoles: [...MANAGER_UP, 'admin'], risk: 'high', sidebarLinks: ['/warehouse'],
+        defaultRoles: [...MANAGER_UP, 'art_director', 'admin'], risk: 'high', sidebarLinks: ['/warehouse'],
         frontendConsumers: [source('warehouse.html', 'js/auth.js')],
         apiConsumers: [api('routes/warehouse.js', '/api/warehouse', null), api('routes/procurement.js', '/api/procurement', null)]
     }),
@@ -618,8 +628,9 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'bookings.contacts.view', label: 'Перегляд контактів клієнта події', group: 'bookings',
         defaultRoles: BOOKING_OPERATORS, risk: 'critical',
-        backendConsumers: [source('services/bookingFieldAccess.js', 'shapeBookingFields', { enforces: true })],
+        backendConsumers: [source('services/bookingFieldAccess.js', 'shapeBookingFields', { enforces: true }), source('services/bookingChatNotes.js', "'bookings.contacts.view'", { enforces: true })],
         apiConsumers: [api('routes/bookings.js', 'GET /api/bookings', null, 'Response field policy; does not grant booking visibility or mutations.'),
+            api('routes/booking-chat-notes.js', 'GET /api/booking-chat-notes, /photos/:id', null, 'Without the right only the own notes are in the answer.'),
             api('routes/bookings.js', 'GET /api/bookings/:id/banquet-summary.pdf', 'bookings.contacts.view')]
     }),
     action({
@@ -919,7 +930,9 @@ const ACTION_PERMISSIONS = Object.freeze([
         key: 'delete_booking', label: 'Видаляти бронювання', group: 'bookings',
         defaultRoles: BOOKING_OPERATORS.filter(role => role !== 'reception'), risk: 'critical',
         frontendConsumers: [source('js/booking.js', "canAccess('delete_booking')", { enforces: true })],
-        apiConsumers: [api('routes/bookings.js', '/api/bookings delete and series-cancel endpoints', 'delete_booking')],
+        backendConsumers: [source('services/bookingChatNotes.js', "'delete_booking'", { enforces: true })],
+        apiConsumers: [api('routes/bookings.js', '/api/bookings delete and series-cancel endpoints', 'delete_booking'),
+            api('routes/booking-chat-notes.js', 'DELETE /api/booking-chat-notes/:id (notes added by others)', null, 'Enforced by removeNote.')],
     }),
     action({
         key: 'manage_accounts', label: 'Керувати акаунтами', group: 'accounts',
@@ -973,7 +986,6 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('routes/board.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/bookings.js', "canUseAction(user, 'view_revenue')", { enforces: true }),
             source('routes/center.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
-            source('routes/contractors.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/customers.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/dashboard.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/event-queue.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
@@ -983,7 +995,6 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('routes/leads.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/loyalty.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/print.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
-            source('routes/procurement.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/sales.js', "requireAction('view_revenue')", { enforces: true }),
             source('routes/search.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/tasks.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
@@ -1001,7 +1012,6 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/finance.js', '/api/finance', 'view_revenue'),
             api('routes/graduation.js', '/api/graduation financial mutations and exports', 'view_revenue'),
             api('routes/print.js', '/api/print/jobs revenue-bearing payloads', 'view_revenue'),
-            api('routes/procurement.js', '/api/procurement/export-xlsx', 'view_revenue'),
             api('routes/sales.js', '/api/sales/booking-upsells', 'view_revenue'),
             api('routes/reports.js', '/api/reports financial reports', 'view_revenue'),
             api('routes/settings.js', '/api/settings/stats/:dateFrom/:dateTo', 'view_revenue'),
@@ -1037,9 +1047,11 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('routes/catalogs.js', "requireAction('manage_settings')", { enforces: true }),
             source('routes/omnichannel.js', "manageLeadAssistantSettings = requireAction('manage_settings')", { enforces: true }),
             source('routes/products.js', "requireAction('manage_settings')", { enforces: true }),
-            source('routes/location-rounds.js', "requireAction('manage_settings')", { enforces: true })
+            source('routes/location-rounds.js', "requireAction('manage_settings')", { enforces: true }),
+            source('routes/loyalty.js', "requireAction('manage_settings')", { enforces: true })
         ],
         apiConsumers: [
+            api('routes/loyalty.js', 'PUT /api/loyalty/promos/exact: kopecks in new percentage discounts', 'manage_settings'),
             api('routes/location-rounds.js', '/api/location-rounds rules, QR codes, presence settings and round marks; in the test only for location_round_settings.test_user_id', 'manage_settings'),
             api('routes/backup.js', '/api/backup recovery metadata and restore', 'manage_settings'),
             api('routes/chat-event-cards.js', 'GET /api/chat-cards/rules, PATCH /api/chat-cards/rules/:code', 'manage_settings'),
@@ -1533,6 +1545,38 @@ const ACTION_PERMISSIONS = Object.freeze([
         notes: 'П-5 = C: owner and HR publish by default (Q-D decided by the coordinator for the owner: creator + hr only). Read needs no action: audience roles + active business. ?manage=1 also names who has not pressed «Ознайомився» (ACCESS-2026-12-29-crm-personal-chat).'
     }),
     // access-fix:dashboard — end
+    // access-fix:agents — begin (docs/access-decisions/ACCESS-2026-12-30-ai-agents.md)
+    action({
+        key: 'agents.use', accessFixStream: 'agents', label: 'AI-агенти: мати своїх і доручати їм роботу', group: 'tasks',
+        defaultRoles: ALL_STAFF, risk: 'medium',
+        frontendConsumers: [source('js/agent-delegate.js', "'agents.use'")],
+        backendConsumers: [source('services/agentWork/settings.js', "'agents.use'", { enforces: true })],
+        apiConsumers: [api('routes/agent-work.js', '/api/agent-work/v1', 'agents.use', 'Only while AI agents are on in this business.')],
+        notes: 'An agent never does more than its owner, the person who gave the work and its own list of actions all allow.'
+    }),
+    action({
+        key: 'agents.manage_team', accessFixStream: 'agents', label: 'AI-агенти: бачити агентів команди, спиняти й передавати', group: 'team',
+        defaultRoles: ['creator', 'director'], risk: 'high',
+        frontendConsumers: [source('js/agents-page.js', "'agents.manage_team'")],
+        backendConsumers: [source('services/agentWork/agents.js', "'agents.manage_team'", { enforces: true })],
+        apiConsumers: [api('routes/agent-work.js', 'PATCH /api/agent-work/v1/agents/:id and POST /agents/:id/status for agents of other people', null)],
+        notes: 'Also receives the unfinished work of an agent whose owner has left. Does not open tasks this person may not see.'
+    }),
+    action({
+        key: 'agents.approve_critical', accessFixStream: 'agents', label: 'AI-агенти: погоджувати критичні дії', group: 'system',
+        defaultRoles: ['creator', 'director'], risk: 'critical', configurable: false, explicitAllow: false,
+        backendConsumers: [source('services/agentWork/approvals.js', "'agents.approve_critical'", { enforces: true })],
+        apiConsumers: [api('routes/agent-work.js', 'POST /api/agent-work/v1/approvals/:id/decision', null)],
+        notes: 'Money, refunds, permissions, deletion and messages to the outside. Checked again when the action is done.'
+    }),
+    action({
+        key: 'agents.settings.manage', accessFixStream: 'agents', label: 'AI-агенти: вмикати розділ і читати журнал безпеки', group: 'system',
+        defaultRoles: ['creator', 'director'], risk: 'critical', configurable: false, explicitAllow: false,
+        frontendConsumers: [source('js/agents-page.js', "'agents.settings.manage'")],
+        backendConsumers: [source('services/agentWork/settings.js', "'agents.settings.manage'", { enforces: true })],
+        apiConsumers: [api('routes/agent-work.js', 'PUT /api/agent-work/v1/settings, GET /audit and GET /safety', 'agents.settings.manage')]
+    }),
+    // access-fix:agents — end
     // access-fix:legacy-roles — begin (AC-21/AC-37 follow-up, 2026-12-16)
     // Former requireRole()/requireMinRole() gates. Each default role set is the
     // exact set the old gate admitted, including the LEGACY_ROLE_MAP expansion
@@ -1551,9 +1595,6 @@ const ACTION_PERMISSIONS = Object.freeze([
                 ['routes/quiz.js', '/api/quiz/questions']]],
         ['catalogs.manage', 'Керувати каталогами: позиції, сторінки, обкладинки, AI-зображення, публікація', 'product', ADMIN_UP, 'high',
             [['routes/catalogs.js', '/api/catalogs']]],
-        ['warehouse.procurement.manage', 'Закупівлі і контрагенти складу', 'product', ADMIN_UP, 'high',
-            [['routes/contractors.js', '/api/contractors'], ['routes/procurement.js', '/api/procurement']],
-            [['services/staffSubstitutionSources.js', "'warehouse.procurement.manage'"]]],
         ['demo.manage', 'Керувати демо-режимом: сценарії, сесії, перемикач', 'system', ADMIN_UP, 'high',
             [['routes/demo.js', '/api/demo scenarios, sessions, toggle']]],
         ['sound.access', 'Звук і музика: доступ до API', 'product', [...MANAGER_UP, 'art_director', 'admin'], 'medium',
@@ -1619,6 +1660,53 @@ const ACTION_PERMISSIONS = Object.freeze([
             [['routes/products.js', 'POST /api/products/:id/menu-image/operation/reconcile']]]
     ]),
     // access-fix:legacy-roles — end
+    action({
+        key: 'warehouse.procurement.manage', label: 'Закупівлі й постачальники', group: 'product',
+        defaultRoles: PROCUREMENT_ACCESS, risk: 'high', accessFixStream: 'suppliers',
+        frontendConsumers: [
+            source('js/warehouse-page.js', "canAccess('warehouse.procurement.manage')", { enforces: true }),
+            source('js/settings.js', "canAccess('warehouse.procurement.manage')", { enforces: true }),
+            source('js/chat-page.js', "canAccess('warehouse.procurement.manage')", { enforces: true })
+        ],
+        backendConsumers: [
+            source('services/staffSubstitutionSources.js', "'warehouse.procurement.manage'", { enforces: true }),
+            source('routes/warehouse.js', "canUseAction(user, 'warehouse.procurement.manage')", { enforces: true })
+        ],
+        apiConsumers: [
+            api('routes/contractors.js', '/api/contractors', 'warehouse.procurement.manage'),
+            api('routes/procurement.js', '/api/procurement', 'warehouse.procurement.manage')
+        ],
+        notes: 'ACCESS-2026-12-31-procurement-roles: the administrator, the accountant and the art director buy, managers do not. The page «Склад» stays with managers without the two tabs.'
+    }),
+    action({
+        key: 'warehouse.procurement.prices', label: 'Бачити й записувати ціни в закупівлях і постачальниках', group: 'product',
+        defaultRoles: PROCUREMENT_ACCESS, risk: 'high', accessFixStream: 'suppliers',
+        dependsOn: ['warehouse.procurement.manage'],
+        frontendConsumers: [
+            source('js/warehouse-page.js', "canAccess('warehouse.procurement.prices')", { enforces: true }),
+            source('js/supplier-form.js', "canAccess('warehouse.procurement.prices')", { enforces: true })
+        ],
+        backendConsumers: [source('services/suppliers/policy.js', "'warehouse.procurement.prices'", { enforces: true })],
+        apiConsumers: [
+            api('routes/contractors.js', '/api/contractors prices and their history', 'warehouse.procurement.prices'),
+            api('routes/procurement.js', '/api/procurement prices, receipts and the export', 'warehouse.procurement.prices'),
+            api('routes/procurement-needs.js', '/api/procurement/needs budget, comparison and draft', 'warehouse.procurement.prices'),
+            api('routes/procurement-orders.js', '/api/procurement/orders request, decision and order', 'warehouse.procurement.prices')
+        ],
+        notes: 'ACCESS-2026-12-31-procurement-roles: purchase prices do not depend on view_revenue any more. It opens no sum anywhere else, also not the price in the list of stock.'
+    }),
+    action({
+        key: 'warehouse.procurement.approve', label: 'Погоджувати закупівлі й перевіряти постачальників', group: 'product',
+        defaultRoles: ['creator', 'director'], risk: 'high', accessFixStream: 'suppliers',
+        dependsOn: ['warehouse.procurement.manage', 'warehouse.procurement.prices'],
+        frontendConsumers: [source('js/suppliers-page.js', 'can.canVerify')],
+        backendConsumers: [source('services/suppliers/policy.js', "'warehouse.procurement.approve'", { enforces: true })],
+        apiConsumers: [
+            api('routes/contractors.js', 'POST /api/contractors/:id/verification', 'warehouse.procurement.approve'),
+            api('routes/procurement-orders.js', 'POST /api/procurement/orders/:id/decision', 'warehouse.procurement.approve')
+        ],
+        notes: 'ACCESS-2026-12-30-procurement-approval, confirmed by the owner on 2026-12-31. Every purchase created after this right appeared needs an approval; an AI agent never holds it.'
+    }),
     // Internal product roadmap. To show it to someone else, add the role to defaultRoles of roadmap.view.
     action({
         key: 'events.unscoped.view', label: 'Бачити службові події без компанії', group: 'system',

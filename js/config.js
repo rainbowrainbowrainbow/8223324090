@@ -4,6 +4,17 @@
  */
 
 // ==========================================
+// TELEGRAM BOT SWITCH
+// ==========================================
+
+// The working side of the Telegram bot is off. Must equal TELEGRAM_WORK_ENABLED in
+// services/telegramWork.js: change both together to bring its screens and notices back.
+const TELEGRAM_WORK_ON = false;
+window.TELEGRAM_WORK_ENABLED = TELEGRAM_WORK_ON || window.TELEGRAM_WORK_ENABLED === true; // a test presets it
+// Marked elements are hidden by css/base.css unless this attribute is here.
+if (window.TELEGRAM_WORK_ENABLED) document.documentElement.setAttribute('data-telegram-work', 'on');
+
+// ==========================================
 // UTILITIES
 // ==========================================
 
@@ -260,9 +271,26 @@ function normalizePriceAmount(amount) {
     return Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
 }
 
+// The server leaves a sum out for a person without the right to see it. That is not a zero, so the screen says it in a word.
+function hiddenSumLabel(amount) {
+    if (amount !== undefined || typeof canAccess !== 'function') return '';
+    if (typeof getPermissionLifecycle === 'function' && getPermissionLifecycle()?.status !== 'ready') return '';
+    return canAccess('view_revenue') ? '' : 'приховано';
+}
+
+// Whole hryvnias stay short, a sum with kopecks always shows both digits: 4 320 ₴, 90,90 ₴.
 function formatPrice(amount) {
+    const hidden = hiddenSumLabel(amount);
+    if (hidden) return hidden;
     const value = normalizePriceAmount(amount);
-    return `${new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(value)} ₴`;
+    const digits = Number.isInteger(value) ? 0 : 2;
+    return `${new Intl.NumberFormat('uk-UA', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)} ₴`;
+}
+
+// A typed sum or percent in hundredths: "88,38" and "88.38" → 8838. null for any other text, never a guess.
+function parseHundredths(text) {
+    const match = /^(\d{1,13})(?:[.,](\d{1,2}))?$/.exec(String(text ?? '').trim());
+    return match ? Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0')) : null;
 }
 
 // ==========================================
@@ -440,6 +468,7 @@ function mapApiProductToTimelineProduct(p) {
         kitchenType: p.kitchenType || p.kitchen_type || null,
         menuSection: p.menuSection || p.menu_section || null,
         servingUnit: p.servingUnit || p.serving_unit || null,
+        portionStep: Number(p.portionStep ?? p.portion_step) || null,
         weightValue: p.weightValue || p.weight_value || null,
         priceVariantNote: p.priceVariantNote || p.price_variant_note || null,
         availabilityStatus: p.availabilityStatus || p.availability_status || null,

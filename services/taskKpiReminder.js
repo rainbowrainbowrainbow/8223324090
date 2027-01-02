@@ -26,6 +26,7 @@
 
 const { notRoundTestSql } = require('./locationRoundTestMode');
 const reminderConfig = require('../config/taskKpiReminder');
+const { isTelegramWorkOn } = require('./telegramWork');
 
 const GENERAL_RECIPIENT_ID = 0;
 const CHANNEL_SETTING_KEY = 'kpi_reminder_channel';
@@ -39,6 +40,11 @@ const CHANNEL_MODES = Object.freeze({
     telegram: ['telegram'],
     both: ['crm', 'telegram']
 });
+
+/** Where a reminder really goes. With Telegram off everything arrives in CRM, so nobody loses a reminder. */
+function channelsFor(mode) {
+    return isTelegramWorkOn() ? CHANNEL_MODES[mode] : CHANNEL_MODES.crm;
+}
 
 function normalizeChannelMode(value) {
     const mode = String(value || '').trim().toLowerCase();
@@ -239,7 +245,7 @@ async function runTaskKpiReminders(db, deps = {}) {
     const now = deps.now ? new Date(deps.now) : new Date();
     const stats = { checked: 0, sent: 0, skipped: 0, failed: 0 };
     const mode = deps.channelMode ? normalizeChannelMode(deps.channelMode) : await readChannelMode(db);
-    const channels = CHANNEL_MODES[mode];
+    const channels = channelsFor(mode);
     const deliverers = { ...defaultDeliverers(), ...(deps.deliverers || {}) };
     const log = deps.log || null;
     const generalChat = deps.generalChat || {
@@ -308,6 +314,7 @@ module.exports = {
     checkTaskKpiReminders,
     CHANNEL_MODES,
     CHANNEL_SETTING_KEY,
+    channelsFor,
     defaultDeliverers,
     LEAD_MINUTES,
     normalizeChannelMode,

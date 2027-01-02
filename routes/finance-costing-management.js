@@ -6,6 +6,7 @@ const { pool } = require('../db');
 const { businessContextFromRequest, requireBusinessContext } = require('../services/businessContext');
 const { ManagementInputError, positiveId, revision, date, reason, money, hourlyAmount,
     projectManagementPnl } = require('../services/costingManagement');
+const { uahDecimalToMinorUnits } = require('../services/payments/money');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('FinanceCostingManagement');
 
@@ -58,7 +59,7 @@ async function latestLink(db, context, sourceId) {
 async function financeTransaction(db, context, raw, lock = false) {
     const financeId = positiveId(raw, 'financeTransactionId');
     const result = await db.query(
-        `SELECT id, type, amount::text AS amount_uah, COALESCE(business_context, 'event_genix') AS business_context,
+        `SELECT id, type, ROUND(amount::numeric, 2)::text AS amount_uah, COALESCE(business_context, 'event_genix') AS business_context,
                 COALESCE(recognition_date, date::date)::text AS recognition_on, source, booking_id
            FROM finance_transactions WHERE id=$1${lock ? ' FOR UPDATE' : ''}`, [financeId]
     );
@@ -206,7 +207,7 @@ router.post('/sources/:id/links', async (req, res) => {
                 throw conflict('Finance transaction type does not match the economic effect');
             }
             const labor = LABOR_KINDS.includes(kind);
-            if (kind === 'direct_cost' && BigInt(ft.amount_uah) * 100n !== amount) throw conflict('Finance and actual amounts differ');
+            if (kind === 'direct_cost' && uahDecimalToMinorUnits(ft.amount_uah) !== amount) throw conflict('Finance and actual amounts differ');
             if (kind === 'direct_cost' && ft.recognition_on !== effectOn) {
                 throw conflict('Direct cost uses the finance recognition date');
             }
@@ -223,10 +224,10 @@ router.post('/sources/:id/links', async (req, res) => {
                 }
             }
             const claimed = await assertFinanceAvailable(client, context, financeId, sourceId, kind, amount);
-            if (kind === 'earned_revenue' && claimed > BigInt(ft.amount_uah) * 100n) {
+            if (kind === 'earned_revenue' && claimed > uahDecimalToMinorUnits(ft.amount_uah)) {
                 throw conflict('Revenue allocations exceed the finance income');
             }
-            if (labor && claimed > BigInt(ft.amount_uah) * 100n) {
+            if (labor && claimed > uahDecimalToMinorUnits(ft.amount_uah)) {
                 throw conflict('Labor allocations exceed the finance expense');
             }
             if (kind === 'earned_revenue' && req.body?.paymentOrderId != null) {
@@ -423,7 +424,7 @@ router.get('/pnl', async (req, res) => {
                     ea.booking_id AS attendance_booking_id,
                     COALESCE(attendance_booking.business_context,'event_genix') AS attendance_booking_business,
                     ea.lesson_date::text AS attendance_date,
-                    ft.type AS finance_type,ft.amount::text AS finance_amount_uah,
+                    ft.type AS finance_type,ROUND(ft.amount::numeric,2)::text AS finance_amount_uah,
                     COALESCE(ft.business_context,'event_genix') AS finance_business,
                     ft.booking_id AS finance_booking_id,
                     COALESCE(ft.recognition_date,ft.date::date)::text AS finance_date,
@@ -489,8 +490,8 @@ router.get('/pnl', async (req, res) => {
         );
         const unlinkedFinance = await client.query(
             `SELECT COUNT(*)::int AS count,
-                    COALESCE(SUM(CASE WHEN ft.type='income' THEN ft.amount::bigint*100 ELSE 0 END),0)::text AS income_minor,
-                    COALESCE(SUM(CASE WHEN ft.type='expense' THEN ft.amount::bigint*100 ELSE 0 END),0)::text AS expense_minor
+                    COALESCE(SUM(CASE WHEN ft.type='income' THEN ROUND(ft.amount::numeric*100) ELSE 0 END),0)::text AS income_minor,
+                    COALESCE(SUM(CASE WHEN ft.type='expense' THEN ROUND(ft.amount::numeric*100) ELSE 0 END),0)::text AS expense_minor
              FROM finance_transactions ft
              WHERE COALESCE(ft.business_context,'event_genix')=$1
                AND COALESCE(ft.recognition_date,ft.date::date) BETWEEN $2::date AND $3::date

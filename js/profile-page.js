@@ -1049,7 +1049,7 @@ async function initProfilePage() {
         }
         if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell({ markRuntimeReady: false });
         else if (typeof Sidebar !== 'undefined' && Sidebar.markShellReady) Sidebar.markShellReady();
-        if (isChatAppWindow()) return;
+        if (isChatAppWindow() || !window.TELEGRAM_WORK_ENABLED) return;
         const telegramPanel = document.createElement('section');
         telegramPanel.className = 'profile-work-panel';
         document.getElementById('main-content').appendChild(telegramPanel);
@@ -1341,7 +1341,7 @@ function renderProfile() {
                         ${positionLabel ? `<span class="profile-role-pill">${escapeHtml(positionLabel)}</span>` : ''}
                         <span>Рівень доступу: ${escapeHtml(roleLabel)}</span>
                         ${username ? `<span>@${escapeHtml(username)}</span>` : ''}
-                        ${isOwnProfile ? `<span class="${telegramConnected ? 'is-ok' : ''}">${telegramConnected ? 'Telegram-сповіщення підключено' : 'Telegram-сповіщення не підключено'}</span>` : ''}
+                        ${isOwnProfile && window.TELEGRAM_WORK_ENABLED ? `<span class="${telegramConnected ? 'is-ok' : ''}">${telegramConnected ? 'Telegram-сповіщення підключено' : 'Telegram-сповіщення не підключено'}</span>` : ''}
                     </div>
                 </div>
             </div>
@@ -1869,7 +1869,7 @@ ${renderProfileAvatarPanel(avatar, currentColor)}
                         <div><dt>Логін для входу</dt><dd>${escapeHtml(identity.username || 'Не задано')}</dd></div>
                     </dl>
                 </div>
-                <section id="telegram-crm" data-telegram-crm-profile aria-labelledby="telegramCrmHeading"></section>
+                <section id="telegram-crm" data-telegram-work-only data-telegram-crm-profile aria-labelledby="telegramCrmHeading"></section>
                 <section id="menu-counters" class="profile-security-panel" data-menu-counters hidden aria-labelledby="menuCountersHeading"></section>
                 <section id="sound-settings" class="profile-security-panel" data-sound-settings></section>
                 ${renderProfileSecurityPanel()}

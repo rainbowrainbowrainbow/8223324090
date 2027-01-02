@@ -1,9 +1,19 @@
+// Covers the bot switched on; tests/telegram-work-off.test.js covers it switched off.
+process.env.TELEGRAM_WORK = 'on';
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const { createHermesRouter } = require('../routes/hermes');
 
-const AUTH_HEADERS = { 'x-api-key': 'unit-hermes-key' };
+// Synthetic new events for a drained and explicitly approved generation.
+const epoch = require('../services/telegramWork').telegramQueueEpoch();
+const AUTH_HEADERS = { 'x-api-key': 'unit-hermes-key', 'x-telegram-queue-epoch': epoch };
+function admitted(row, text, generation) {
+    assert.match(text, /telegram_queue_open\(queue_company,queue_epoch\)/);
+    assert.match(text, /scope.business_context=notification_outbox.queue_company/);
+    assert.equal(generation, epoch);
+    return row && row.queue_epoch === epoch && row.queue_company === 'event_genix';
+}
 const NOW = '2026-06-29T12:00:00.000Z';
 
 function listen(app) {
@@ -63,6 +73,7 @@ function outboxRow(overrides = {}) {
     const id = overrides.id || 1;
     return {
         id,
+        queue_company: 'event_genix', queue_epoch: epoch,
         event_id: overrides.event_id || `task_created:${id}:owner:4`,
         task_id: overrides.task_id || id,
         owner_user_id: overrides.owner_user_id || 4,
@@ -204,6 +215,16 @@ class FakeNotificationOutboxPool {
             }));
     }
 
+    async connect() {
+        return { release() {}, query: async (sql, args) => {
+            const text = sql.replace(/\s+/g, ' ').trim();
+            if (/^(BEGIN|SET LOCAL|ROLLBACK)/.test(text)) return { rows: [] };
+            assert.match(text, /event_id = ANY/);
+            assert.match(text, /FOR SHARE/);
+            return { rows: args[0].map(id => this.rows.get(id)).filter(row => admitted(row, text, args[1])) };
+        } };
+    }
+
     async query(sql, params = []) {
         const text = sql.replace(/\s+/g, ' ').trim();
         this.calls.push({ text, params });
@@ -272,7 +293,7 @@ class FakeNotificationOutboxPool {
         if (text.startsWith('SELECT * FROM notification_outbox') && text.includes('ORDER BY id ASC')) {
             const status = params[0];
             let index = 1;
-            let rows = Array.from(this.rows.values()).filter(row => row.status === status);
+            let rows = Array.from(this.rows.values()).filter(row => row.status === status && admitted(row, text, params.at(-2)));
             if (status === 'pending' || status === 'failed') {
                 rows = rows.filter(row => isAvailableAt(row.available_at, this.now));
             }
@@ -308,7 +329,7 @@ class FakeNotificationOutboxPool {
             const [eventId, workerId, lockSeconds] = params;
             const row = this.rows.get(eventId);
             if (
-                row
+                admitted(row, text, params[4])
                 && ['pending', 'failed', 'claimed'].includes(row.status)
                 && isAvailableAt(row.available_at, this.now)
                 && (row.status !== 'claimed' || !row.locked_until || isAvailableAt(row.locked_until, this.now))
@@ -340,6 +361,7 @@ class FakeNotificationOutboxPool {
         if (text.startsWith("UPDATE notification_outbox SET status = 'skipped'")) {
             const [eventId, reasonMessage, reasonCode] = params;
             const row = this.rows.get(eventId);
+            if (!admitted(row, text, params[3])) return { rows: [] };
             row.status = 'skipped';
             row.available_at = this.now;
             row.last_error = reasonMessage;

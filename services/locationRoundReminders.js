@@ -5,7 +5,7 @@ const { CLOSED_STATUSES, kyivNow } = require('./locationRounds');
 const { listAdministratorsOnShift } = require('./locationRoundShift');
 const { businessRecipientSql } = require('./businessUserAccess');
 const { findTester, isTestMode, notRoundTestSql } = require('./locationRoundTestMode');
-const { CHANNEL_MODES, LEAD_MINUTES, defaultDeliverers, readChannelMode, reminderUrl, sendReminder } = require('./taskKpiReminder');
+const { LEAD_MINUTES, channelsFor, defaultDeliverers, readChannelMode, reminderUrl, sendReminder } = require('./taskKpiReminder');
 
 const MINUTE = 60000;
 const CHAT_RECIPIENT_ID = 0;
@@ -76,7 +76,7 @@ async function runLocationRoundReminders(db, { now = new Date(), deliverers = {}
     if (!rounds.length) return stats;
     const day = companyDay(await loadCompanyWorkingHours(db), date);
     if (now >= day.closesAt) return stats;
-    const channels = test ? ['crm'] : CHANNEL_MODES[channelMode || await readChannelMode(db)];
+    const channels = test ? ['crm'] : channelsFor(channelMode || await readChannelMode(db));
     const deliver = { ...defaultDeliverers(), ...deliverers };
 
     async function send({ round, taskId, title, dueAt, stage, userIds, chatSlug = null, stillDue, text }) {

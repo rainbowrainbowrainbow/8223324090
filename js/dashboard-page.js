@@ -179,6 +179,7 @@ const DashboardPage = (() => {
         leads_new: '/sales-funnel',
         funnel: '/sales-funnel',
         hr_overview: 'hr.staff.view',
+        attendance_today: 'hr.today.view',
         day_timeline: '/',
         afisha_today: '/afisha'
     });
@@ -542,6 +543,12 @@ const DashboardPage = (() => {
                 .catch(e => console.error('[Dashboard] DecisionScreen.init failed:', e));
         }
 
+        // A person who has chosen «Пазл» gets it at once; the old dashboard then loads only when they return to it.
+        if (!window.DashboardPuzzle?.start({ openClassic })) await openClassic();
+        revealDashboardShell();
+    }
+
+    async function openClassic() {
         // Load config
         await loadConfig();
 
@@ -549,8 +556,9 @@ const DashboardPage = (() => {
         renderGreeting();
         initDashboardDayOrientationClock();
         renderDayOrientation();
-        revealDashboardShell();
     }
+
+    const isClassicClosed = () => window.DashboardPuzzle?.isShown() === true;
 
     function revealDashboardShell() {
         if (typeof showAuthenticatedPageShell === 'function') {
@@ -1342,7 +1350,7 @@ const DashboardPage = (() => {
             renderDayOrientation();
             return { staleData: true };
         }
-        renderWidgetState(type, options.denied ? 'denied' : 'error', targetContainer, { message });
+        renderWidgetState(type, options.state || (options.denied ? 'denied' : 'error'), targetContainer, { message });
         renderDayOrientation();
         return { staleData: false };
     }
@@ -1418,6 +1426,9 @@ const DashboardPage = (() => {
         try {
             const response = await requestWidgetData(type, requestContext);
             if (!isCurrentWidgetRequest(type, response.requestKey)) return { stale: true };
+            if (response.refusal === 'unavailable') {
+                return renderWidgetFailure(type, container, response.requestKey, null, { denied: true, state: 'unavailable', message: 'Цей бізнес ще не веде ці дані в CRM.' });
+            }
             if (response.status === 403 || response.status === 401) {
                 return renderWidgetFailure(type, container, response.requestKey, new Error('Недоступно для поточної ролі'), { denied: true });
             }
@@ -2523,6 +2534,7 @@ const DashboardPage = (() => {
     const ALERT_RELATED_WIDGET_TYPES = ['alerts', 'exceptions', 'event_risk_summary'];
 
     function refreshTaskRelatedWidgets() {
+        if (isClassicClosed()) return Promise.resolve([]);
         const orientationContainer = document.getElementById('dashboardDayOrientation');
         const orientationSources = orientationContainer
             ? DAY_ORIENTATION_SOURCE_TYPES.filter(type => canUseWidget(type))
@@ -2539,11 +2551,12 @@ const DashboardPage = (() => {
     }
 
     function refreshAlertRelatedWidgets() {
+        if (isClassicClosed()) return Promise.resolve([]);
         return Promise.allSettled(ALERT_RELATED_WIDGET_TYPES.map(type => refreshWidget(type)));
     }
 
     function refreshStaleVisibleWidgets() {
-        if (document.hidden) return Promise.resolve([]);
+        if (document.hidden || isClassicClosed()) return Promise.resolve([]);
         const staleTypes = visibleDashboardWidgetTypes()
             .filter(type => !isWidgetDataFresh(type, dashboardWidgetRequestContext(type).key));
         const staleHeadless = headlessDashboardWidgetTypes()
@@ -2608,6 +2621,7 @@ const DashboardPage = (() => {
     }
 
     function handleDashboardContextChanged() {
+        if (isClassicClosed()) return Promise.resolve([]);
         const fingerprint = dashboardContextFingerprint();
         if (_dashboardContextFingerprint === fingerprint) return Promise.resolve([]);
         invalidateDashboardTaskDetails();

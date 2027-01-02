@@ -501,9 +501,7 @@ const STARTUP_DATA_BOOTSTRAPS = [
     { name: 'legacyUserResetMarker', sourceFile: 'db/index.js', marker: '007_upsert_users_v12_5', owner: 'auth', mode: 'mark-only' },
     { name: 'legacyAnnaArtemMarker', sourceFile: 'db/index.js', marker: '008_add_anna_artem', owner: 'auth', mode: 'mark-only' },
     { name: 'productsSeed', sourceFile: 'db/index.js', marker: 'seedProducts()', owner: 'products', mode: 'seed-if-empty' },
-    { name: 'staffAndScheduleSeed', sourceFile: 'db/index.js', marker: 'seedStaff()', owner: 'staff', mode: 'seed-if-empty' },
     { name: 'automationRulesSeed', sourceFile: 'db/index.js', marker: 'Automation rules seeded', owner: 'automation', mode: 'seed-if-empty' },
-    { name: 'contractorZhenyaSeed', sourceFile: 'db/index.js', marker: '008_seed_contractor_zhenya', owner: 'contractors', mode: 'legacy-seed-marker' },
     { name: 'openclawUserBootstrap', sourceFile: 'db/index.js', marker: '009_seed_user_openclaw', owner: 'openclaw', mode: 'env-gated-marker' },
     { name: 'financeCategoriesSeed', sourceFile: 'db/index.js', marker: 'Finance categories seeded', owner: 'finance', mode: 'seed-if-empty' },
 ];
@@ -513,7 +511,6 @@ const STARTUP_DATA_BOOTSTRAP_MODES = [
     'env-gated',
     'mark-only',
     'seed-if-empty',
-    'legacy-seed-marker',
     'env-gated-marker',
     'startup-data-delete'
 ];

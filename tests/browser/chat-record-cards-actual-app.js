@@ -65,12 +65,13 @@ async function run() {
     const chat = (actor, size, options) => open(actor, '/chat.html?channelId=' + f.general.id, size, options);
     const shot = (page, name) => page.screenshot({ path: path.join(OUTPUT, name + '.png') });
     const fits = async (page, name) => {
+        // The menu «Ще» of the booking keeps the height of its own rows.
         const bad = await page.evaluate(() => {
             const width = document.documentElement.clientWidth;
             const shown = el => { const box = el.getBoundingClientRect(); return box.width && box.height ? box : null; };
             const all = Array.from(document.querySelectorAll('[data-record-card], [data-record-card] *, .chat-share-dialog[open], .chat-share-dialog[open] *, [data-chat-share]'));
             return all.filter(el => { const box = shown(el); return box && (box.right > width + 1 || box.left < -1); }).map(el => 'wide: ' + (el.className || el.tagName))
-                .concat(all.filter(el => /^(A|BUTTON)$/.test(el.tagName) && el.matches('.chat-event-btn, .chat-share-target, .chat-share-close, .chat-share-link, [data-chat-share]') && shown(el) && shown(el).height < (width < 700 ? 43.5 : 32)).map(el => 'small: ' + el.textContent.trim() + ' ' + shown(el).height));
+                .concat(all.filter(el => /^(A|BUTTON)$/.test(el.tagName) && el.matches('.chat-event-btn, .chat-share-target, .chat-share-close, .chat-share-link, [data-chat-share]:not(.booking-detail-secondary-action)') && shown(el) && shown(el).height < (width < 700 ? 43.5 : 32)).map(el => 'small: ' + el.textContent.trim() + ' ' + shown(el).height));
         });
         assert.deepEqual(bad, [], name);
     };
@@ -95,6 +96,7 @@ async function run() {
         await page.keyboard.press('Escape');
         await dialog.waitFor({ state: 'detached' }).catch(() => dialog.waitFor({ state: 'hidden' }));
         assert.equal(await button.evaluate(el => el === document.activeElement), true, 'focus comes back to the button');
+        if (name.includes('details')) assert.equal(await page.locator('#bookingDetails').isVisible(), true, 'the booking stays open under the window');
         if (name.includes('customer')) assert.equal(await page.locator('#customerDetailModal').isVisible(), true, 'the customer stays open under the window');
     };
     const pass = text => console.log('PASS ' + text);
@@ -110,15 +112,17 @@ async function run() {
         const places = [
             ['customer', '/customers?open=' + customerId, /Вигадана Клієнтка/, 'Картка клієнта'],
             ['product', '/programs?open=' + productId, /Острів вигадок[\s\S]*3\s?450/, 'Картка товару'],
-            ['booking', summary, /21:30–23:30[\s\S]*Зал 1/, 'Картка бронювання']
+            ['booking', summary, /21:30–23:30[\s\S]*Зал 1/, 'Картка бронювання'],
+            ['booking-details', `/?date=${f.today}&open=booking-details&booking=${booking}`, /21:30–23:30[\s\S]*Зал 1/, 'Картка бронювання']
         ];
         for (const [name, route, expected] of places) {
             for (const [label, size] of [['390', PHONE], ['1280', DESKTOP]]) {
                 const page = await open(people.manager, route, size, { dark: label === '1280' && name === 'product' });
+                if (name === 'booking-details') await press(page.locator('.booking-detail-more-actions > summary'), size);
                 const before = await manager.locator('[data-record-card]').count();
                 await share(page, size, `20-${name}-${label}`);
                 await manager.waitForFunction(count => document.querySelectorAll('[data-record-card]').length > count, before);
-                await last(manager).getByText(name === 'booking' ? 'Зал 1' : name === 'customer' ? TEXTS.customer : /Острів/).first().waitFor();
+                await last(manager).getByText(name.startsWith('booking') ? 'Зал 1' : name === 'customer' ? TEXTS.customer : /Острів/).first().waitFor();
                 assert.match(await last(manager).innerText(), expected);
                 await page.context().close();
             }

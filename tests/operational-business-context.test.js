@@ -278,8 +278,11 @@ test('system automations create and mutate operational rows inside one business 
     assert.match(scheduler, /FROM tasks WHERE \(date = \$1::text OR [^`]*?\)\)\s*AND \$\{reportTaskBusinessScope\}/);
     assert.match(scheduler, /COALESCE\(l\.business_context, '\$\{DEFAULT_BUSINESS_CONTEXT\}'\) AS business_context/);
     assert.match(scheduler, /businessContext: activeTaskBusinessContext\(lead\.business_context/);
-    assert.match(scheduler, /INSERT INTO auto_order_requests \(business_context, stock_id/);
-    assert.match(scheduler, /COALESCE\(req\.business_context, '\$\{DEFAULT_BUSINESS_CONTEXT\}'\) = COALESCE\(ws\.business_context/);
+    // Automatic orders became needs of the park: both the rule and the item have to belong to it.
+    const lowStock = read('services/suppliers/lowStock.js');
+    assert.match(lowStock, /\$\{ofPark\('ws'\)\}[\s\S]*\$\{ofPark\('rule'\)\}/);
+    assert.match(lowStock, /n\.business_context = \$1/);
+    assert.doesNotMatch(scheduler, /auto_order_requests/);
 
     assert.match(replyEscalation, /DEFAULT_TASK_BUSINESS_CONTEXT/);
     assert.match(replyEscalation, /COALESCE\(c\.business_context, '\$\{DEFAULT_TASK_BUSINESS_CONTEXT\}'\) AS business_context/);
@@ -298,7 +301,7 @@ test('system automations create and mutate operational rows inside one business 
 
     assert.match(telegram, /INSERT INTO event_reviews \(business_context/);
     assert.match(telegram, /INSERT INTO team_pulse \(business_context, date, score\)/);
-    assert.match(telegram, /UPDATE auto_order_requests[\s\S]*COALESCE\(business_context, 'event_genix'\) = \$5/);
+    assert.doesNotMatch(telegram, /auto_order_requests/);
 });
 
 test('timeline booking and line mutations stay inside the active timeline business context', () => {

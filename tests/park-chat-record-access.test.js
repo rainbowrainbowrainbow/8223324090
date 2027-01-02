@@ -61,7 +61,8 @@ test('channel membership never bypasses missing, contradictory or foreign bookin
 test('durable upload ownership comes from its linked message, never path segments or copied metadata', async () => {
     const db = database([[{ message_id: 91, channel_id: 7 }], [{ channel_id: 7, available: true }], [{ id: 7 }]]);
     assert.equal(await access.canReadParkChatUpload(db, user, 'channels/99/synthetic.png'), true);
-    assert.deepEqual(db.calls[1].params, [91, 7]);
+    assert.deepEqual(db.calls[1].params, [91, 7, 11]);
+    assert.match(db.calls[1].sql, /chat_event_card_people[\s\S]*chat_record_card_people/, 'the reader must see the card too');
     assert.deepEqual(db.calls[2].params, [7, 11], 'actual blob owner, not path channel99');
     assert.equal(db.calls.some(call => /SELECT.*\bdata\b/.test(call.sql)), false, 'no file body read before authorization');
     for (const rows of [[{ channel_id: 7, message_id: null }], [{ channel_id: 7, message_id: 91 }, { channel_id: 8, message_id: 92 }]]) {
@@ -74,7 +75,7 @@ test('durable upload ownership comes from its linked message, never path segment
 test('historical files retain their first message owner and deleted/expired files stay inaccessible', async () => {
     const db = database([[], [{ channel_id: 7, available: true }], []]);
     assert.equal(await access.canReadParkChatUpload(db, user, 'synthetic.png'), false);
-    assert.match(db.calls[1].sql, /ORDER BY id LIMIT 1/);
+    assert.match(db.calls[1].sql, /ORDER BY message\.id LIMIT 1/);
     assert.deepEqual(db.calls[2].params, [7, 11]);
     for (const blob of [[], [{ channel_id: 7, message_id: 91 }]]) {
         const deleted = database([blob, [{ channel_id: 7, available: false }]]);

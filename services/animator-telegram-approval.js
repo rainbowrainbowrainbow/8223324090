@@ -5,6 +5,8 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 
+const { isTelegramWorkOn } = require('./telegramWork');
+
 const log = createLogger('AnimatorTelegramApproval');
 
 function telegramRequest(...args) {
@@ -156,6 +158,7 @@ async function handleAnimatorApprovalCallback(update, options = {}) {
   const callback = update?.callback_query;
   const data = String(callback?.data || '');
   if (!data.startsWith('add_anim:') && !data.startsWith('no_anim:')) return false;
+  if (!isTelegramWorkOn()) return true;
   const request = options.telegramRequest || telegramRequest;
 
   const [, action, rawId, tag] = data.match(/^(add_anim|no_anim):([1-9]\d*)(?::([A-Za-z0-9_-]{22}))?$/) || [];

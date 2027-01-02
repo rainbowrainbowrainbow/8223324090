@@ -52,7 +52,8 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/chat-share-target.css` | chat | `page-scoped` | active | Window that picks a chat for photos, files and text shared from the phone, linked directly by `chat.html`. |
 | `css/chat-personal.css` | chat | `page-scoped` | active | Personal «CRM» conversation: its cards and announcement windows, linked directly by `chat.html`. |
 | `css/event-feedback.css` | chat | `feature-shared` | active | Answers of the team after an event, linked directly by `booking-summary.html` and `customers.html`. |
-| `css/chat-share.css` | chat | `feature-shared` | active | The window «У чат» of a booking, a customer and a product, linked directly by `booking-summary.html`, `customers.html` and `programs.html`. |
+| `css/booking-chat-notes.css` | chat | `feature-shared` | active | Texts and photos from a chat kept in a booking, linked directly by `index.html`, `customers.html` and `chat.html`. |
+| `css/chat-share.css` | chat | `feature-shared` | active | The window «У чат» of a booking, a customer and a product, linked directly by `index.html`, `booking-summary.html`, `customers.html` and `programs.html`. |
 | `css/chat-album.css` | chat | `page-scoped` | active | Photo albums in messages and in the composer, «Медіа» of a chat and the search filters, linked directly by `chat.html`. |
 | `css/chat-write.css` | chat | `feature-shared` | active | The «Написати» button beside a person, linked directly by `dashboard.html`, `profile.html`, `staff.html` and `tasks.html`. |
 | `css/chat-settings.css` | chat | `page-scoped` | active | Chat settings page (/chat-settings) styles, linked directly by `chat-settings.html`. |
@@ -62,12 +63,14 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/dark-mode.css` | shared-ui | `shared-large` | active-large | Shared dark-mode overrides across authenticated CRM pages. |
 | `css/dashboard-day.css` | dashboard | `page-scoped` | active | Dashboard «День» (day_timeline) and «Афіша сьогодні» (afisha_today) widgets loaded by `dashboard.html`; scoped under `.dw` so the «Мій день» drawer can load it. |
 | `css/dashboard-legacy.css` | dashboard | `page-scoped` | active | Dashboard alert and exceptions row styles loaded by `dashboard.html`. |
+| `css/dashboard-puzzle.css` | dashboard | `page-scoped` | active | Dashboard «Пазл» (screens of pieces, arranging, sheets) loaded by `dashboard.html`; everything is under `.puzzle` or `pz-*` classes. |
 | `css/dashboard-settings.css` | dashboard | `page-scoped-large` | active-large | Dashboard settings modal, widget manager, task widget rows, and dark-mode settings styles loaded by `dashboard.html`. |
 | `css/dashboard-shell.css` | dashboard | `page-scoped-large` | active-large | Dashboard page shell, role preview, action buttons, legacy rail styles, and event-risk cards loaded by `dashboard.html`. |
 | `css/dashboard-widgets.css` | dashboard | `page-scoped-large` | active-large | Dashboard widget grid, cards, task previews, booking, team, weather, currency, and widget dark-mode styles loaded by `dashboard.html`. |
 | `css/empty-start.css` | dashboard-tasks | `feature-shared` | active | First-day shortcuts for confirmed empty views in `dashboard.html` and `tasks.html`. |
 | `css/dashboard-widgets-primitives.css` | dashboard | `feature-shared` | active | Widget design language (D-24): `.dw` tokens and primitives shared by `dashboard.html` and the «Мій день» drawer. |
 | `css/crm-day-panel.css` | dashboard | `shell` | active | «Мій день» drawer on every CRM page (D-37): edge tab, overlay drawer, phone bottom sheet; loaded by `js/crm-day-panel.js`. |
+| `css/crm-side-chat.css` | chat | `shell` | active | The chat beside a working page: tabs of the right column, its edge tab and the room the page makes for it; loaded by `js/crm-day-panel.js`. |
 | `css/decision-screen.css` | dashboard | `feature-shared` | active | Decision overlay styles mounted from the dashboard page. |
 | `css/designs.css` | designs | `page-scoped` | active | Design catalog workspace styles. |
 | `css/designer-guidebook.css` | designer | `page-scoped` | active | Design Board guidebook presentation, local theme states, tabs, examples, and downloadable template cards. |
@@ -77,6 +80,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/hermes-studio.css` | hermes-studio | `page-scoped` | active | Hermes Studio creative job queue, brief form, asset review, and decision controls. |
 | `css/staff-schedule-toolbar.css` | staff-schedule | `page-scoped` | active | Staff schedule toolbar, period/filter popovers, department chips, days strip and phone day list. |
 | `css/schedule-wishes.css` | staff-schedule | `feature-shared` | active | Wishes for the schedule, shown to the person who composes it, linked directly by `staff.html` and `profile.html`. |
+| `css/suppliers.css` | warehouse | `page-scoped` | active | Suppliers on the warehouse page: the directory, the card, prices, comparison and their windows. |
 | `css/staff-account-form.css` | staff-account-form | `page-scoped` | active | Shared Park account form and receipt across HR and the staff schedule. |
 | `css/hr-page.css` | hr | `page-scoped-large` | active-large | HR workspace styles extracted from `hr.html`; large-file consolidation candidate. |
 | `css/hr-team/base.css` | hr-team | `page-scoped` | active | Team section design foundation (direction A): tokens, buttons, fields, controls, focus ring. |
@@ -137,6 +141,8 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/timeline-board.css` | timeline | `shell` | active | Desktop presentation of the park animator timeline: heading, toolbar, grid frame, event cards and legend. |
 | `css/roadmap.css` | shared-sidebar | `shared` | active | Internal product roadmap overlay, loaded on demand from the profile menu. |
 | `css/timeline.css` | timeline | `shell` | active | Root booking timeline styles. |
+| `css/agent-delegate.css` | agents | `shared` | active | AI agents: the delegation window, the agent line in a task card and the state of the work under a chat message. |
+| `css/agents.css` | agents | `page-scoped` | active | AI agents: the page «Агенти». |
 | `css/job-instructions.css` | job-instructions | `page-scoped` | active | Job instructions page styles. |
 | `css/training.css` | training | `page-scoped` | active | Training workspace styles for materials, tests, progress, leaderboard, and onboarding. |
 | `landing/style.css` | landing | `landing-scoped-large` | active-large | Public landing site styles outside the authenticated CRM CSS directory. |

@@ -9,6 +9,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { BASE_URL, request, authRequest, getToken, testDate, resetToken, TEST_USER, TEST_PASS } = require('./helpers');
+const { approveAndOrder } = require('./helpers/purchase-approval');
 
 let cachedVerifiedTestUser = null;
 async function getVerifiedTestUser() {
@@ -1345,18 +1346,39 @@ describe('History Search', () => {
 // TELEGRAM ENDPOINTS
 // ==========================================
 
+// The isolated API runner removes Telegram settings from the child server.
+// Decide from the test configuration before any response, never from a status code.
+const telegramWorkExpected = process.env.REQUIRE_ISOLATED_TEST_TARGET !== 'true'
+    && process.env.TELEGRAM_WORK === 'on';
+
+function assertTelegramResponse(response, assertEnabled) {
+    if (telegramWorkExpected) {
+        assertEnabled();
+    } else {
+        assert.equal(response.status, 409);
+        assert.deepEqual(response.data, {
+            success: false, reason: 'telegram_off', code: 'TELEGRAM_OFF',
+            error: 'Надсилання в Telegram вимкнено.'
+        });
+    }
+}
+
 describe('Telegram Notify', () => {
     it('POST /api/telegram/notify — empty text returns no_text reason', async () => {
         const res = await authRequest('POST', '/api/telegram/notify', {});
-        assert.equal(res.status, 200);
-        assert.equal(res.data.success, false);
-        assert.equal(res.data.reason, 'no_text');
+        assertTelegramResponse(res, () => {
+            assert.equal(res.status, 200);
+            assert.equal(res.data.success, false);
+            assert.equal(res.data.reason, 'no_text');
+        });
     });
 
     it('POST /api/telegram/notify — with text returns response', async () => {
         const res = await authRequest('POST', '/api/telegram/notify', { text: 'Test message from API' });
-        assert.equal(res.status, 200);
-        assert.ok('success' in res.data, 'Should have success field');
+        assertTelegramResponse(res, () => {
+            assert.equal(res.status, 200);
+            assert.ok('success' in res.data, 'Should have success field');
+        });
     });
 });
 
@@ -1935,17 +1957,21 @@ describe('Telegram Digest', () => {
 
     it('GET /api/telegram/digest/:date — returns result object', async () => {
         const res = await authRequest('GET', `/api/telegram/digest/${date}`);
-        assert.equal(res.status, 200);
-        assert.ok('success' in res.data, 'Should have success field');
-        if (res.data.success) assert.ok('count' in res.data, 'Successful digest should have count field');
-        else assert.ok(['NO_CHAT_ID', 'NO_BOT_TOKEN'].includes(res.data.code), `Expected an explicit disabled integration code, got ${res.data.code}`);
+        assertTelegramResponse(res, () => {
+            assert.equal(res.status, 200);
+            assert.ok('success' in res.data, 'Should have success field');
+            if (res.data.success) assert.ok('count' in res.data, 'Successful digest should have count field');
+            else assert.ok(['NO_CHAT_ID', 'NO_BOT_TOKEN'].includes(res.data.code), `Expected an explicit disabled integration code, got ${res.data.code}`);
+        });
     });
 
     it('GET /api/telegram/digest/:date — empty date returns count 0', async () => {
         const res = await authRequest('GET', '/api/telegram/digest/2099-12-31');
-        assert.equal(res.status, 200);
-        if (res.data.success) assert.equal(res.data.count, 0, 'No bookings should return count 0');
-        else assert.ok(['NO_CHAT_ID', 'NO_BOT_TOKEN'].includes(res.data.code), `Expected an explicit disabled integration code, got ${res.data.code}`);
+        assertTelegramResponse(res, () => {
+            assert.equal(res.status, 200);
+            if (res.data.success) assert.equal(res.data.count, 0, 'No bookings should return count 0');
+            else assert.ok(['NO_CHAT_ID', 'NO_BOT_TOKEN'].includes(res.data.code), `Expected an explicit disabled integration code, got ${res.data.code}`);
+        });
     });
 
     it('GET /api/telegram/digest/:date — without token returns 401', async () => {
@@ -1957,8 +1983,10 @@ describe('Telegram Digest', () => {
 describe('Telegram Reminder', () => {
     it('GET /api/telegram/reminder/:date — returns result object', async () => {
         const res = await authRequest('GET', '/api/telegram/reminder/2099-01-01');
-        assert.equal(res.status, 200);
-        assert.ok('success' in res.data, 'Should have success field');
+        assertTelegramResponse(res, () => {
+            assert.equal(res.status, 200);
+            assert.ok('success' in res.data, 'Should have success field');
+        });
     });
 
     it('GET /api/telegram/reminder/:date — without token returns 401', async () => {
@@ -1977,13 +2005,15 @@ describe('Telegram Ask Animator', () => {
             date: '2099-10-06',
             note: 'Test request from API tests'
         });
-        // May return 200 with success=false when Telegram is not configured, or 500 for API failures.
-        assert.ok([200, 500].includes(res.status), `Expected 200 or 500, got ${res.status}`);
-        if (res.status === 200) {
-            assert.ok('success' in res.data, 'Should have success field');
-            if (res.data.success) assert.ok('requestId' in res.data, 'Successful ask should have requestId');
-            else assert.ok('reason' in res.data, 'Fallback ask should have reason');
-        }
+        assertTelegramResponse(res, () => {
+            // May return 200 with success=false when Telegram is not configured, or 500 for API failures.
+            assert.ok([200, 500].includes(res.status), `Expected 200 or 500, got ${res.status}`);
+            if (res.status === 200) {
+                assert.ok('success' in res.data, 'Should have success field');
+                if (res.data.success) assert.ok('requestId' in res.data, 'Successful ask should have requestId');
+                else assert.ok('reason' in res.data, 'Fallback ask should have reason');
+            }
+        });
     });
 
     it('POST /api/telegram/ask-animator — without token returns 401', async () => {
@@ -2010,9 +2040,12 @@ describe('Backup Create', () => {
         await localFixtureDb();
         assert.ok(!process.env.BACKUP_ENCRYPTION_KEY && !process.env.TELEGRAM_BOT_TOKEN);
         const denied = await authRequest('POST', '/api/backup/create', {});
-        assert.equal(denied.status, 503);
-        assert.equal(denied.data.success, false);
-        assert.equal(denied.data.error, 'BACKUP_ENCRYPTION_KEY_REQUIRED');
+        function assertMissingKey(denied) {
+            assert.equal(denied.status, 503);
+            assert.equal(denied.data.success, false);
+            assert.equal(denied.data.error, 'BACKUP_ENCRYPTION_KEY_REQUIRED');
+        }
+        assertTelegramResponse(denied, () => assertMissingKey(denied));
 
         // The runner disables Telegram in the separate app process. Mount the same
         // authenticated router here so interception happens before any socket opens.
@@ -2054,12 +2087,24 @@ describe('Backup Create', () => {
         const server = app.listen(0, '127.0.0.1');
         t.after(() => new Promise(resolve => server.close(resolve)));
         await once(server, 'listening');
-        const res = await fetch(`http://127.0.0.1:${server.address().port}/api/backup/create`, {
-            method: 'POST',
-            headers: { Authorization: 'Bearer ' + await getToken(), 'Content-Type': 'application/json',
-                'X-Backup-Encryption-Key': key },
-            body: '{}'
-        });
+        const localUrl = `http://127.0.0.1:${server.address().port}/api/backup/create`;
+        const headers = { Authorization: 'Bearer ' + await getToken(), 'Content-Type': 'application/json' };
+        // Only this test process, after localFixtureDb and HTTPS interception.
+        // The separate application and the rest of the suite stay in their original mode.
+        const previousWork = process.env.TELEGRAM_WORK;
+        let res;
+        try {
+            process.env.TELEGRAM_WORK = 'on';
+            const missing = await fetch(localUrl, { method: 'POST', headers, body: '{}' });
+            assertMissingKey({ status: missing.status, data: await missing.json() });
+            assert.equal(transport.mock.callCount(), 0);
+            res = await fetch(localUrl, {
+                method: 'POST', headers: { ...headers, 'X-Backup-Encryption-Key': key }, body: '{}'
+            });
+        } finally {
+            if (previousWork === undefined) delete process.env.TELEGRAM_WORK;
+            else process.env.TELEGRAM_WORK = previousWork;
+        }
         assert.equal(res.status, 200);
         const result = await res.json();
         assert.equal(result.success, true);
@@ -2720,8 +2765,10 @@ describe('Afisha Telegram Templates (v7.3)', () => {
 
         // Trigger digest via API
         const digestRes = await authRequest('GET', `/api/telegram/digest/${testDate}`);
-        // Digest sends message (may fail if no chat_id, but should succeed or return specific reason)
-        assert.equal(digestRes.status, 200);
+        assertTelegramResponse(digestRes, () => {
+            // Digest sends message (may fail if no chat_id, but should succeed or return specific reason)
+            assert.equal(digestRes.status, 200);
+        });
 
         await authRequest('DELETE', `/api/afisha/${ev.data.item.id}`);
     });
@@ -2738,7 +2785,9 @@ describe('Afisha Telegram Templates (v7.3)', () => {
         assert.equal(ev2.status, 200);
 
         const digestRes = await authRequest('GET', `/api/telegram/digest/${testDate}`);
-        assert.equal(digestRes.status, 200);
+        assertTelegramResponse(digestRes, () => {
+            assert.equal(digestRes.status, 200);
+        });
 
         await authRequest('DELETE', `/api/afisha/${ev1.data.item.id}`);
         await authRequest('DELETE', `/api/afisha/${ev2.data.item.id}`);
@@ -2792,9 +2841,11 @@ describe('Digest with linked bookings (second animator)', () => {
         assert.equal(child?.linkedTo, mainBookingId);
         assert.equal(child.lineId, 'line_second_' + date);
         const res = await authRequest('GET', `/api/telegram/digest/${date}`);
-        assert.equal(res.status, 200);
-        assert.equal(res.data.success, false);
-        assert.ok(['NO_CHAT_ID', 'NO_BOT_TOKEN'].includes(res.data.code));
+        assertTelegramResponse(res, () => {
+            assert.equal(res.status, 200);
+            assert.equal(res.data.success, false);
+            assert.ok(['NO_CHAT_ID', 'NO_BOT_TOKEN'].includes(res.data.code));
+        });
 
         // Exercise the actual formatter with the disposable DB and a local transport spy.
         await localFixtureDb();
@@ -4326,11 +4377,16 @@ describe('Procurement — Lists CRUD (v17.0)', () => {
 
     it('PUT /api/procurement/:id — updates list', async () => {
         const res = await authRequest('PUT', `/api/procurement/${testListId}`, {
-            title: 'Updated Procurement',
-            status: 'approved'
+            title: 'Updated Procurement'
         });
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
+    });
+
+    it('PUT /api/procurement/:id — a status does not replace an approval', async () => {
+        const res = await authRequest('PUT', `/api/procurement/${testListId}`, { status: 'approved' });
+        assert.equal(res.status, 409);
+        assert.equal(res.data.code, 'approval_required');
     });
 
     it('POST /api/procurement — validation errors', async () => {
@@ -4365,6 +4421,8 @@ describe('Procurement — Items CRUD (v17.0)', () => {
     });
 
     it('PUT /api/procurement/:id/items/:itemId — updates item', async () => {
+        assert.equal((await authRequest('PUT', `/api/procurement/${testListId}/items/${testItemId}`, { quantity: 8 })).status, 200);
+        await approveAndOrder(authRequest, testListId);
         const res = await authRequest('PUT', `/api/procurement/${testListId}/items/${testItemId}`, {
             isPurchased: true,
             actualPrice: 45
@@ -4374,18 +4432,21 @@ describe('Procurement — Items CRUD (v17.0)', () => {
     });
 
     it('DELETE /api/procurement/:id/items/:itemId — removes item', async () => {
-        // Add another item then delete it
-        const add = await authRequest('POST', `/api/procurement/${testListId}/items`, {
+        // Add another item then delete it. An ordered purchase takes no new lines, so this is another one.
+        const draft = await authRequest('POST', '/api/procurement', { title: 'Delete Item Test', department: 'cleaning' });
+        const listId = draft.data.list.id;
+        const add = await authRequest('POST', `/api/procurement/${listId}/items`, {
             name: 'Delete me',
             quantity: 1
         });
-        const res = await authRequest('DELETE', `/api/procurement/${testListId}/items/${add.data.item.id}`);
+        const res = await authRequest('DELETE', `/api/procurement/${listId}/items/${add.data.item.id}`);
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
     });
 
     it('POST /api/procurement/:id/items — validation errors', async () => {
-        const res = await authRequest('POST', `/api/procurement/${testListId}/items`, { name: '' });
+        const draft = await authRequest('POST', '/api/procurement', { title: 'Validation Test', department: 'cleaning' });
+        const res = await authRequest('POST', `/api/procurement/${draft.data.list.id}/items`, { name: '' });
         assert.equal(res.status, 400);
     });
 });
@@ -4410,6 +4471,8 @@ describe('Procurement — Complete (v17.0)', () => {
         await authRequest('POST', `/api/procurement/${listId}/items`, {
             name: 'Test cable', quantity: 2, estimatedPrice: 100
         });
+        assert.equal((await authRequest('POST', `/api/procurement/${listId}/complete`)).status, 409);
+        await approveAndOrder(authRequest, listId);
 
         const res = await authRequest('POST', `/api/procurement/${listId}/complete`);
         assert.equal(res.status, 200);

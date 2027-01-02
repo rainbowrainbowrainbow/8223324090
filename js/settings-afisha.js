@@ -273,7 +273,7 @@ window.SettingsAfisha = {
                 row.className = 'telegram-setup tg-subsection';
                 const mode = modeLabels[recipient.afishaMode] || modeLabels.off;
                 const schedule = [
-                    recipient.active ? (recipient.platform === 'telegram' && telegramFeatures?.afishaAnnouncements === false
+                    recipient.active ? (recipient.platform === 'telegram' && (!window.TELEGRAM_WORK_ENABLED || telegramFeatures?.afishaAnnouncements === false)
                         ? 'Розсилку вимкнено для бота' : 'Увімкнено') : 'Вимкнено',
                     mode,
                     recipient.afishaMode === 'monthly' && recipient.monthlyTime,
@@ -309,7 +309,7 @@ window.SettingsAfisha = {
             <form class="timeline-marketing-form" data-recipient-form>
                 <label>Назва <input name="name" required maxlength="100" value="${M.esc(recipient.name)}"></label>
                 <label>Платформа <select name="platform" ${recipient.id ? 'disabled' : ''}>
-                    <option value="telegram">Telegram</option><option value="crm_chat">Чат CRM</option>
+                    ${window.TELEGRAM_WORK_ENABLED || recipient.platform === 'telegram' ? '<option value="telegram">Telegram</option>' : ''}<option value="crm_chat">Чат CRM</option>
                     ${recipient.platform === 'google_chat' ? '<option value="google_chat">Google Chat</option>' : ''}</select></label>
                 <div data-telegram class="timeline-marketing-form">
                     <label>Група або тема Telegram <select name="telegramTarget" required></select></label>
@@ -342,7 +342,7 @@ window.SettingsAfisha = {
         const saveStatus = form.querySelector('[data-save-status]');
         const submit = form.querySelector('[type=submit]');
         const digestWarning = form.querySelector('[data-digest-warning]');
-        fields.platform.value = recipient.platform || 'telegram';
+        fields.platform.value = recipient.platform || (window.TELEGRAM_WORK_ENABLED ? 'telegram' : 'crm_chat');
         fields.afishaMode.value = recipient.afishaMode || 'off';
         fillTelegramOptions(fields.telegramTarget, 'Оберіть групу або тему', addressKey(recipient.chatId, recipient.threadId));
         fields.crmTarget.add(new Option('Оберіть групу CRM', ''));

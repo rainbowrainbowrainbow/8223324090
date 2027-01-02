@@ -38,7 +38,8 @@ const _onlineUsers = new Map();
 const _lastSeen = new Map();
 
 // Max connections per user (multiple tabs/devices)
-const MAX_CONNECTIONS_PER_USER = 5;
+// A page with the chat open beside it (js/crm-side-chat.js) holds two connections.
+const MAX_CONNECTIONS_PER_USER = 10;
 
 // Heartbeat interval (ms)
 const HEARTBEAT_INTERVAL = 30000;

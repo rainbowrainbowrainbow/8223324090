@@ -48,6 +48,9 @@ body.dark-mode {
     --chat-mention-color: #6EE7B7;
 }
 
+/* Beside a working page (js/chat-side-mode.js) the chat fills its narrow window. */
+html.chat-side body .main-content.main-content { margin: 0 !important; padding: 0 !important; }
+
 .chat-layout {
     position: relative;
     display: grid;
@@ -3634,13 +3637,13 @@ body.dark-mode {
     z-index: 10;
 }
 
-/* The Unicode text remains selectable and visible until its sheet has loaded. */
+/* Native glyphs can exceed 1em. Only a loaded sheet needs a square, clipped cell. */
 .chat-emoji-art {
     display: inline-block;
-    overflow: hidden;
-    width: 1em;
-    height: 1em;
-    line-height: 1;
+    overflow: var(--emoji-clip, visible);
+    width: var(--emoji-size, auto);
+    height: var(--emoji-size, auto);
+    line-height: var(--emoji-size, normal);
     vertical-align: -0.14em;
     background-size: 600% 100%;
     background-repeat: no-repeat;

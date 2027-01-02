@@ -209,7 +209,7 @@
             note.textContent = link.note;
             row.append(note);
         }
-        if (link.relation === 'repair' && context === 'event_genix') {
+        if (window.TELEGRAM_WORK_ENABLED && link.relation === 'repair' && context === 'event_genix') {
             const delivery = document.createElement('p');
             const labels = { sent: 'доставлено', pending: 'у черзі', retry: 'повторна спроба', sending: 'надсилається' };
             delivery.textContent = 'Telegram для спостерігачки · ' + (labels[link.telegram_status] || 'доставку не підтверджено');

@@ -634,6 +634,7 @@ function createBookingMenuCatalogHarness() {
     });
     context.window.BookingForm = context.BookingForm;
 
+    context.window.BookingPackageRenderer = { formatBookingMenuPositionMoney: (item, key = 'subtotal') => context.formatPrice(item[key] || 0) };
     vm.createContext(context);
     vm.runInContext(bookingJs.slice(start, end), context, { filename: 'js/booking.js' });
     context.refreshAnimatorSelectsForCurrentSlot = async () => {
@@ -950,6 +951,7 @@ function createMultiActivityScheduleHarness(options = {}) {
         bookingChildrenCountFromBooking: booking => booking?.kidsCount || null,
         buildExtraData: programId => ({ productId: programId }),
         buildBookingWorkspaceExtraData: () => ({ source: 'test_schedule_harness' }),
+        pinataServiceSumHidden: () => false,
         formatDate: value => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10)),
         normalizeBookingDateKey: value => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10)),
         timeToMinutes: value => {
@@ -999,6 +1001,8 @@ function createMultiActivityScheduleHarness(options = {}) {
         },
         scheduleSelectedActivityConflictRefresh: () => {},
         bookingEditConflictExcludeIds: () => null,
+        roomPartiesInQuestion: () => [],
+        askWhichRoomParty: () => false,
         pickRoomBanquetSourceBooking: options.pickRoomBanquetSourceBooking || (() => null),
         fetchFreshRoomBanquetSourceBooking: options.fetchFreshRoomBanquetSourceBooking || (async () => null),
         renderBookingBanquetGroupSelector: () => {
@@ -1253,6 +1257,10 @@ function createBookingDrawerSummaryHarness(options = {}) {
         bookingActivityPriceValue: program => Math.round(Number(program?.price || 0) * 100) / 100,
         bookingActivityPriceLabel: program => `${Number(program?.price || 0)} грн`,
         formatBookingPackageEntryAmount: entry => `${Number(entry?.subtotal || 0)} грн`,
+        bookingMenuHiddenSum: () => '',
+        bookingRentalHiddenSum: () => '',
+        bookingPinataPriceHidden: () => false,
+        formatBookingMenuPositionMoney: (item, key = 'subtotal') => `${Number(item?.[key] || 0)} грн`,
         formatBookingMenuPositionQuantity: item => `${item.quantity} portions`,
         getSelectedActivityScheduleRows: () => options.scheduleRows || [
             { programId: 'pinata', program: programs[0], time: '13:00', endTime: '13:15' },
@@ -3583,6 +3591,19 @@ test('actual menu keeps minimum diagnostics but exposes deposit warning separate
     assert.deepEqual(status.warnings.map(warning => warning.code), ['banquet_deposit_missing']);
 });
 
+test('menu and deposit warnings name sums to the kopeck and whole sums as before', () => {
+    const messages = (positionsSubtotal, paid) => buildBanquetPreorderStatus({
+        booking: { category: 'kitchen', room: 'Диван 3', deposit: { paidAmount: paid, expectedAmount: paid } },
+        bookingPackage: { positionsSubtotal, menuPositions: [{ title: 'Меню', quantity: 1, unitPrice: positionsSubtotal, subtotal: positionsSubtotal }] }
+    }).warnings.map(warning => warning.message);
+    const whole = messages(1900, 500).join(' ');
+    assert.match(whole, /потрібно 2500 грн, зараз 1900 грн/);
+    assert.doesNotMatch(whole, /\d[,.]\d/);
+    const kopecks = messages(1900.5, 500.9).join(' ');
+    assert.match(kopecks, /зараз 1900,50 грн/);
+    assert.match(kopecks, /зараз 500,90 грн/);
+});
+
 test('actual menu summary, staff PDF view, and summary page omit generic minimum warning', async () => {
     const summary = buildBanquetSummary({
         mainBooking: {
@@ -3909,6 +3930,7 @@ test('product effective pricing resolves current and next rule by booking date',
         productId: 'anim60',
         priceCode: 'anim60_future',
         price: 1800,
+        perChild: false,
         finalPrice: 2000,
         priceDate: '2026-06-11',
         source: 'price_rules',
@@ -6482,13 +6504,13 @@ test('booking update calculates package only after locked legacy data and canoni
     assert.notEqual(updateEnd, -1);
     const updateRoute = source.slice(updateStart, updateEnd);
     const mergeIndex = updateRoute.indexOf('mergeExistingExtraDataForBookingUpdate(b, oldBooking)');
-    const quoteIndex = updateRoute.indexOf('await resolveAndApplyAdmissionTicketQuote({');
-    const packageIndex = updateRoute.indexOf('await applyBookingPackageEntryCharge(client, b');
+    const quoteIndex = updateRoute.indexOf('resolveAndApplyAdmissionTicketQuote({');
+    const packageIndex = updateRoute.indexOf('applyBookingPackageEntryCharge(client, b');
 
     assert.ok(mergeIndex >= 0);
     assert.ok(quoteIndex > mergeIndex);
     assert.ok(packageIndex > quoteIndex);
-    assert.match(updateRoute, /const ticketResolution = await resolveAndApplyAdmissionTicketQuote\(\{/);
+    assert.match(updateRoute, /const ticketResolution = await quoteShownTickets\(b, oldBooking, shownParts, \(\) => resolveAndApplyAdmissionTicketQuote\(\{/);
     assert.match(
         updateRoute,
         /preserveNoTicketPackage:\s*ticketResolution\.preserveNoTicketPackage === true/
@@ -6514,6 +6536,7 @@ test('per-child amounts follow a workshop in either position and never truncate 
     context.formatPrice = String;
     context.getPinataModeValue = () => 'none';
     context.isPinataProgram = () => false;
+    context.bookingPinataPriceHidden = () => false;
     const source = read('js', 'booking.js');
     vm.runInContext(['syncBookingParticipantFields', 'validBookingChildCount', 'bookingActivityBasePriceValue',
         'bookingActivityPriceValue', 'bookingActivityPriceLabel', 'getProgramBasePrice', 'resetBookingTshirtSizes']

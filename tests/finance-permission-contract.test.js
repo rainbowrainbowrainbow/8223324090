@@ -580,7 +580,7 @@ test('export routes and UI clients fail closed before preparing downloadable fil
         assert.match(declaration, /requireAction\('export_data'\)/, diplomaRoute);
         assert.doesNotMatch(declaration, /requireAction\('view_revenue'\)/, diplomaRoute);
     }
-    assert.match(procurementRoute, /router\.get\('\/export-xlsx', requireAction\('export_data'\), requireAction\('view_revenue'\)/);
+    assert.match(procurementRoute, /router\.get\('\/export-xlsx', requireAction\('export_data'\), requireAction\('warehouse\.procurement\.prices'\)/);
     assert.match(financeRoute, /router\.get\('\/act\/:bookingId', requireFinanceExport/);
     assert.match(reportsRoute, /router\.post\('\/table\/export-csv', requireAction\('export_data'\)/);
     assert.match(reportsRoute, /router\.post\('\/table\/export-xlsx', requireAction\('export_data'\)/);
@@ -592,7 +592,7 @@ test('export routes and UI clients fail closed before preparing downloadable fil
     assert.match(graduationPage, /function printPackagePage\(index\)[\s\S]*guardGraduationExport\(\)/);
     assert.match(graduationPage, /async function exportDiplomasPdf[\s\S]*guardGraduationExport\(\)[\s\S]*handleAuthError\(response\)[\s\S]*if \(!response\.ok\)[\s\S]*response\.blob\(\)/);
     assert.match(reportsPage, /async function downloadReportTableExport[\s\S]*!canAccess\('export_data'\)[\s\S]*if \(!res\.ok\)[\s\S]*res\.blob\(\)/);
-    assert.match(warehousePage, /function canViewProcurementRevenue\(\)[\s\S]*canAccess\('view_revenue'\)[\s\S]*async function exportProcXlsx\(\) \{\s*if \(typeof canAccess !== 'function' \|\| !canAccess\('export_data'\) \|\| !canViewProcurementRevenue\(\)\)[\s\S]*if \(!res\.ok\)[\s\S]*res\.blob\(\)/);
+    assert.match(warehousePage, /function canViewProcurementRevenue\(\) \{\s*return typeof canAccess === 'function' && canAccess\('warehouse\.procurement\.prices'\);[\s\S]*async function exportProcXlsx\(\) \{\s*if \(typeof canAccess !== 'function' \|\| !canAccess\('export_data'\) \|\| !canViewProcurementRevenue\(\)\)[\s\S]*if \(!res\.ok\)[\s\S]*res\.blob\(\)/);
 });
 
 test('procurement export route is declared before the generic id route', () => {
@@ -613,11 +613,12 @@ test('procurement export route is declared before the generic id route', () => {
     );
 });
 
-test('procurement reads and sends money only with view_revenue and rejects fractional estimates', async () => {
+// Purchase prices have their own right since 2026-12-31: docs/access-decisions/ACCESS-2026-12-31-procurement-roles.md
+test('procurement reads and sends money only with the right for purchase prices and rejects fractional estimates', async () => {
     const vm = require('node:vm');
     const source = fs.readFileSync(path.join(ROOT, 'js', 'warehouse-page.js'), 'utf8');
 
-    async function exercise(permission, amount) {
+    async function exercise(permission, amount, right = 'warehouse.procurement.prices') {
         const added = [];
         const receipts = [];
         const notices = [];
@@ -646,7 +647,7 @@ test('procurement reads and sends money only with view_revenue and rejects fract
                 return { success: false };
             }
         };
-        if (permission !== undefined) page.canAccess = key => key === 'view_revenue' && permission;
+        if (permission !== undefined) page.canAccess = key => key === right && permission;
         page.window = page;
         vm.createContext(page);
         vm.runInContext(source, page);
@@ -662,8 +663,8 @@ test('procurement reads and sends money only with view_revenue and rejects fract
         return { added, receipts, notices, reads, writes, focused };
     }
 
-    for (const permission of [false, undefined]) {
-        const result = await exercise(permission, '230');
+    for (const [permission, right] of [[false], [undefined], [true, 'view_revenue']]) {
+        const result = await exercise(permission, '230', right);
         assert.equal(result.reads, 0);
         assert.equal(result.writes, 0);
         assert.equal(result.added.length, 1);
@@ -690,11 +691,11 @@ test('protected financial UI hides redacted values instead of presenting fake ze
     const graduationPage = fs.readFileSync(path.join(ROOT, 'js', 'graduation.js'), 'utf8');
     const graduationRoute = fs.readFileSync(path.join(ROOT, 'routes', 'graduation.js'), 'utf8');
 
-    assert.match(warehousePage, /function canViewProcurementRevenue\(\)[\s\S]*canAccess\('view_revenue'\)/);
+    assert.match(warehousePage, /function canViewProcurementRevenue\(\) \{\s*return typeof canAccess === 'function' && canAccess\('warehouse\.procurement\.prices'\);/);
     assert.match(warehousePage, /const canExportProcurement = typeof canAccess === 'function' && canAccess\('export_data'\) && canViewRevenue/);
-    assert.match(warehousePage, /const totalFmt = canViewProcurementRevenue\(\) && list\.totalEstimated > 0\s*\? `<span class="proc-card-total">\$\{list\.totalEstimated\.toLocaleString\('uk-UA'\)\}[^\`]*<\/span>` : '';/);
-    assert.match(warehousePage, /const priceFmt = canViewProcurementRevenue\(\) && item\.estimatedPrice > 0\s*\? `<span class="proc-item-price">\$\{\(item\.quantity \* item\.estimatedPrice\)\.toLocaleString\('uk-UA'\)\}[^\`]*<\/span>` : '';/);
-    assert.doesNotMatch(warehousePage, /\$\{(?:list\.totalEstimated|item\.estimatedPrice)\s*(?:\|\||\?\?)\s*0\}/);
+    assert.match(warehousePage, /const totalFmt = canViewProcurementRevenue\(\) && Number\(list\.totalPrice\) > 0\s*\? `<span class="proc-card-total">\$\{escapeHtml\(window\.Suppliers\.money\(list\.totalPrice\)\)\}<\/span>` : '';/);
+    assert.match(warehousePage, /const priceFmt = canViewProcurementRevenue\(\) && item\.estimatedPrice > 0\s*\? `<span class="proc-item-price">\$\{escapeHtml\(window\.Suppliers\.money\(\(item\.quantity \* item\.estimatedPrice\)\.toFixed\(2\)\)\)\}<\/span>` : '';/);
+    assert.doesNotMatch(warehousePage, /\$\{(?:list\.totalEstimated|list\.totalPrice|item\.estimatedPrice)\s*(?:\|\||\?\?)\s*0\}/);
     assert.match(warehousePage, /const price = canViewProcurementRevenue\(\) \? Number\(priceInput\.value\) : null;/);
     assert.match(warehousePage, /const itemPayload = \{ name, quantity: qty, contractorId \};\s*if \(canViewProcurementRevenue\(\)\) itemPayload\.estimatedPrice = price;/);
     assert.match(warehousePage, /if \(canViewProcurementRevenue\(\)\) document\.getElementById\('pd-item-price'\)\.value = 0;/);

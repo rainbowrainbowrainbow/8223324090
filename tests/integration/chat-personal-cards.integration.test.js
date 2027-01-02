@@ -27,7 +27,7 @@ test('personal messages from the CRM', { skip: !enabled }, async t => {
     await db.query('UPDATE users SET is_active = false WHERE id = $1', [dismissed.id]);
     await db.query('UPDATE business_memberships SET business_id = $2 WHERE user_id = $1', [foreigner.id, f.dar.id]);
 
-    const run = () => personal.checkPersonalCards({ pool: db });
+    const run = now => personal.checkPersonalCards({ pool: db, now });
     const crmChat = async person => (await db.query("SELECT * FROM chat_channels WHERE type = 'crm' AND linked_entity_id = $1", [person.id])).rows;
     const cardsOf = async (person, kind) => (await db.query('SELECT * FROM chat_personal_cards WHERE user_id = $1 AND kind = $2 ORDER BY id', [person.id, kind])).rows;
     const messagesOf = async person => (await db.query(
@@ -247,26 +247,28 @@ test('personal messages from the CRM', { skip: !enabled }, async t => {
         assert.ok(post.rows[0].id);
     });
 
-    const clock = offset => kyivClock(new Date(Date.now() + offset * MINUTE));
-    const hhmm = offset => clock(offset).nowTime.slice(0, 5);
-    const plan = async (person, from, to, status = 'working') => {
+    // Every time of one scenario is counted from one moment: the minute, or the day, may change while the test runs.
+    const clock = (moment, offset) => kyivClock(new Date(moment.getTime() + offset * MINUTE));
+    const hhmm = (moment, offset) => clock(moment, offset).nowTime.slice(0, 5);
+    const plan = async (moment, person, from, to, status = 'working') => {
         await db.query('DELETE FROM staff_schedule WHERE staff_id = $1', [person.staffId]);
         await db.query('INSERT INTO staff_schedule (staff_id, date, shift_start, shift_end, status) VALUES ($1, $2, $3, $4, $5)',
-            [person.staffId, clock(from).today, hhmm(from), hhmm(to), status]);
+            [person.staffId, clock(moment, from).today, hhmm(moment, from), hhmm(moment, to), status]);
     };
 
     await t.test('start of the shift: once, at the arrival or the planned start', async () => {
-        await plan(people.animator, -10, 240);
-        await plan(people.waiter, 90, 400);
-        await plan(people.cook, -200, 240);
-        await plan(people.security, -10, 240, 'vacation');
-        await plan(dismissed, -10, 240);
-        await plan(foreigner, -10, 240);
+        const started = new Date();
+        await plan(started, people.animator, -10, 240);
+        await plan(started, people.waiter, 90, 400);
+        await plan(started, people.cook, -200, 240);
+        await plan(started, people.security, -10, 240, 'vacation');
+        await plan(started, dismissed, -10, 240);
+        await plan(started, foreigner, -10, 240);
         await run();
         for (const person of f.actors) assert.deepEqual(await cardsOf(person, 'shift_start'), [], 'switched off');
 
         await rule('chat_personal_shift_start', true);
-        const date = clock(-10).today;
+        const date = clock(started, -10).today;
         const bookingId = await addBooking({ date, time: '14:00', line: String(people.animator.staffId) });
         await addBooking({ date, time: '16:00', line: 'nobody', program: 'SYNTHETIC_FOREIGN_EVENT' });
         for (const [title, day, owner] of [['SYNTHETIC_TASK', date, people.animator], ['SYNTHETIC_OLD_TASK', '2026-01-10', people.animator], ['SYNTHETIC_OTHER_TASK', date, people.waiter]]) {
@@ -281,7 +283,7 @@ test('personal messages from the CRM', { skip: !enabled }, async t => {
 
         const card = await view(people.animator, cards[0].id);
         assert.equal(card.state, 'open');
-        assert.equal(card.until, hhmm(240));
+        assert.equal(card.until, hhmm(started, 240));
         assert.equal(card.events.length, 1);
         assert.equal(card.events[0].program, SECRET.program);
         assert.ok(!card.events[0].url || card.events[0].url.includes(bookingId));
@@ -290,14 +292,18 @@ test('personal messages from the CRM', { skip: !enabled }, async t => {
         assert.ok(card.scheduleUrl && card.tasks.items[0].url);
         noSecrets(card);
 
-        // An early arrival sends it before the plan; the planned start later adds nothing.
-        await db.query(`INSERT INTO hr_time_records (staff_id, record_date, clock_in, business_context) VALUES ($1, $2, NOW(), 'event_genix')`,
-            [people.waiter.staffId, clock(90).today]);
-        const sameDay = clock(90).today === clock(0).today;
-        await run();
-        assert.equal((await cardsOf(people.waiter, 'shift_start')).length, sameDay ? 1 : (await cardsOf(people.waiter, 'shift_start')).length);
-        await plan(people.waiter, -5, 300);
-        await run();
+        // An early arrival sends it before the plan; the planned start later adds nothing. Seen from the noon of tomorrow:
+        // near midnight the two plans would be shifts of different days, and the app itself is not looking at tomorrow yet.
+        const { rows: [{ noon }] } = await db.query("SELECT ($1::date + 1 + time '12:00') AT TIME ZONE 'Europe/Kyiv' AS noon", [clock(started, 0).today]);
+        await plan(noon, people.waiter, 90, 400);
+        await run(noon);
+        assert.deepEqual(await cardsOf(people.waiter, 'shift_start'), [], 'neither arrived nor planned yet');
+        await db.query(`INSERT INTO hr_time_records (staff_id, record_date, clock_in, business_context) VALUES ($1, $2, $3, 'event_genix')`,
+            [people.waiter.staffId, clock(noon, 90).today, noon]);
+        await run(noon);
+        assert.equal((await cardsOf(people.waiter, 'shift_start')).length, 1);
+        await plan(noon, people.waiter, -5, 300);
+        await run(noon);
         assert.equal((await cardsOf(people.waiter, 'shift_start')).length, 1);
         await rule('chat_personal_shift_start', false);
     });

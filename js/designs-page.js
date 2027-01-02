@@ -439,7 +439,7 @@ function renderDesignGrid() {
                         <button data-design-copy="${esc(d.id)}" title="Скопіювати">📋</button>
                         <button data-design-pin="${esc(d.id)}" title="${d.isPinned ? 'Відкріпити' : 'Закріпити'}">${d.isPinned ? '⭐' : '☆'}</button>
                         <button data-design-edit="${esc(d.id)}" title="Редагувати">✏️</button>
-                        <button class="btn-tg" data-design-telegram="${esc(d.id)}" title="Telegram">📲</button>
+                        <button class="btn-tg" data-telegram-work-only data-design-telegram="${esc(d.id)}" title="Telegram">📲</button>
                         <button class="btn-delete" data-design-delete="${esc(d.id)}" title="Видалити">🗑</button>
                     </div>
                 </div>
@@ -452,7 +452,7 @@ function renderDesignGrid() {
 // Sign, name, address and phone at the bottom of a printed catalog page.
 function catalogCompanyFooter() {
     const { name = '', address = '', phone = '', logo, logoSrc } = window.CrmCompany || {};
-    const src = logo === 'first' ? '/images/logo_element.png?v=0.86.76' : logoSrc;
+    const src = logo === 'first' ? '/images/logo_element.png?v=0.86.77' : logoSrc;
     const place = [name, address].filter(Boolean).join(' • ');
     return `${src ? `<img src="${esc(src)}" alt="${esc(name)}" class="cat-footer-logo">` : ''}
                 <div class="cat-footer-info">

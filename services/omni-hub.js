@@ -501,7 +501,7 @@ function mapContextCustomer(row) {
     source: row.source,
     leadId: row.lead_id,
     totalBookings: row.total_bookings,
-    totalSpent: row.total_spent,
+    totalSpent: row.total_spent == null ? row.total_spent : Number(row.total_spent),
     lastVisit: row.last_visit,
   };
 }
@@ -1652,8 +1652,8 @@ async function sendToChannel(channel, externalId, text, meta) {
         if (bridgeResult) return bridgeResult;
       }
       return sendTelegramMessage(externalId, text, businessContext === DEFAULT_BUSINESS_CONTEXT
-        ? { company: businessContext, skipThread: true, plainText: true, retries: 1 }
-        : { company: businessContext, skipThread: true, plainText: true, retries: 1, businessContext });
+        ? { company: businessContext, purpose: 'customer', skipThread: true, plainText: true, retries: 1 }
+        : { company: businessContext, purpose: 'customer', skipThread: true, plainText: true, retries: 1, businessContext });
     case 'viber':
       return sendViber(externalId, text, scopedMeta);
     case 'sms':

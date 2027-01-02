@@ -198,6 +198,7 @@ const {
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { sendTelegramMessage, getConfiguredChatId } = require('../services/telegram');
 const { formatTaskNotification } = require('../services/templates');
+const { isTelegramWorkOn } = require('../services/telegramWork');
 const log = createLogger('Tasks');
 let _triggerAlertBroadcast;
 try { _triggerAlertBroadcast = require('./dashboard').triggerAlertBroadcast; } catch {}
@@ -240,6 +241,7 @@ function getTaskEngine() {
 
 // v19.10: Send task notification to Telegram (fire-and-forget)
 async function notifyTaskAssignment(task, username) {
+    if (!isTelegramWorkOn()) return { sent: false, reason: 'telegram_off' };
     try {
         const chatId = await getConfiguredChatId();
         if (!chatId) return { sent: false, reason: 'no_chat_id' };
@@ -1623,6 +1625,8 @@ router.get('/', async (req, res) => {
             conditions.push(`(COALESCE(t.focus_rank, 0) > 0 OR t.scheduled_start_at IS NULL OR t.scheduled_start_at <= NOW())`);
             idx = params.length + 1;
         }
+        // The same rows as «Прострочено» of the team card (routes/dashboard.js, team_tasks).
+        if (dashboardFilter === 'team-overdue') conditions.push(taskKpiCanonicalOverdueSql('t'));
 
         // `pagination=1` is an opt-in response contract. Keep the historical array
         // response intact for integrations that call /api/tasks without it.
@@ -4159,7 +4163,8 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 ...osFields
             }, {
                 pool: query,
-                afterCommit: transactionStarted ? afterCommit : undefined
+                afterCommit: transactionStarted ? afterCommit : undefined,
+                callerEmitsAssignment: true
             });
             responseTask = task;
             await insertChecklistItems(query, task.id, checklistItems);

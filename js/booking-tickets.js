@@ -32,9 +32,16 @@ const BookingTickets = (() => {
         timer: null
     };
 
+    /** «приховано» when the server left the sum out because this person may not see it, otherwise nothing. */
+    function hiddenSum(value) {
+        return typeof hiddenSumLabel === 'function' ? hiddenSumLabel(value) : '';
+    }
+
     function money(value) {
+        const hidden = hiddenSum(value);
+        if (hidden) return hidden;
         const number = Number(value || 0);
-        return `${number.toLocaleString('uk-UA', { maximumFractionDigits: 2 })} грн`;
+        return `${number.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(number) ? 0 : 2, maximumFractionDigits: 2 })} грн`;
     }
 
     function bookingDate() {
@@ -117,18 +124,24 @@ const BookingTickets = (() => {
         if (!hasV3TicketSnapshot(booking)) return null;
         const pkg = snapshotPackage(booking) || {};
         const ticketLines = packageTicketLines(booking);
+        const subtotal = pkg.ticketSubtotal ?? pkg.ticket_subtotal ?? pkg.entrySubtotal;
         return {
             quoteContractVersion: Number(pkg.ticketQuoteContractVersion ?? pkg.ticket_quote_contract_version) || null,
             quoteFingerprint: pkg.ticketQuoteFingerprint || pkg.ticket_quote_fingerprint || null,
             businessContext: pkg.ticketBusinessContext || pkg.ticket_business_context || null,
             ticketLines,
-            ticketSubtotal: Number(pkg.ticketSubtotal ?? pkg.ticket_subtotal ?? pkg.entrySubtotal ?? 0),
+            ticketSubtotal: hiddenSum(subtotal) ? undefined : Number(subtotal ?? 0),
             admissionContext: pkg.ticketPricingContext || pkg.ticket_pricing_context || ticketLines[0]?.admissionContext,
             dayType: pkg.ticketDayType || pkg.ticket_day_type || ticketLines[0]?.dayType,
             pricingDate: pkg.ticketPricingDate || pkg.ticket_pricing_date || booking.date,
             pricedAt: pkg.ticketPricedAt || pkg.ticket_priced_at || null,
             currency: 'UAH'
         };
+    }
+
+    /** A hidden sum stays undefined: nothing is compared with it. */
+    function shownSubtotal(quote) {
+        return hiddenSum(quote.ticketSubtotal) ? undefined : Number(quote.ticketSubtotal || 0);
     }
 
     function setManualValuesFromLines(lines = []) {
@@ -362,10 +375,12 @@ const BookingTickets = (() => {
             if (diffValuesChanged(previousQuantity, currentQuantity)) {
                 changes.push(`кількість ${previousQuantity ?? '—'} → ${currentQuantity ?? '—'}`);
             }
-            if (diffValuesChanged(previousPrice, currentPrice)) {
+            const priceKnown = !previousLine || !hiddenSum(previousPrice);
+            const subtotalKnown = !previousLine || !hiddenSum(previousSubtotal);
+            if (priceKnown && diffValuesChanged(previousPrice, currentPrice)) {
                 changes.push(`ціна ${moneyDiffValue(previousPrice)} → ${moneyDiffValue(currentPrice)}`);
             }
-            if (diffValuesChanged(previousSubtotal, currentSubtotal)) {
+            if (subtotalKnown && diffValuesChanged(previousSubtotal, currentSubtotal)) {
                 changes.push(`сума ${moneyDiffValue(previousSubtotal)} → ${moneyDiffValue(currentSubtotal)}`);
             }
             if (diffValuesChanged(item.previousTariffVersionId, item.currentTariffVersionId)) {
@@ -518,7 +533,7 @@ const BookingTickets = (() => {
             legacyAmount.textContent = state.mode === 'no_tickets'
                 ? 'Додайте квитки лише якщо вони потрібні для цього бронювання.'
                 : state.legacySubtotal === null
-                    ? 'Історична сума відображається без змін.'
+                    ? (hiddenSum(undefined) ? `Стара сума: ${hiddenSum(undefined)}.` : 'Історична сума відображається без змін.')
                     : `Стара сума: ${money(state.legacySubtotal)}.`;
         }
         const convert = document.getElementById('bookingTicketsConvert');
@@ -588,13 +603,14 @@ const BookingTickets = (() => {
         }
         const total = document.getElementById('bookingTicketQuoteTotal');
         if (total) {
+            const hidden = hiddenSum(state.quote?.ticketSubtotal);
             const subtotal = Number(state.quote?.ticketSubtotal || 0);
             const previousSubtotal = state.baselineSubtotal ?? state.comparisonSubtotal;
-            const delta = previousSubtotal !== null && subtotal !== Number(previousSubtotal)
+            const delta = !hidden && !hiddenSum(state.baselineSubtotal) && previousSubtotal !== null && subtotal !== Number(previousSubtotal)
                 ? `<small class="booking-ticket-delta">Було ${escapeHtml(money(previousSubtotal))}; різниця ${escapeHtml(money(subtotal - Number(previousSubtotal)))}</small>`
                 : '';
             total.innerHTML = state.quote
-                ? `<span>Квитки ${delta}</span><strong>${escapeHtml(money(subtotal))}</strong>`
+                ? `<span>Квитки ${delta}</span><strong>${escapeHtml(hidden || money(subtotal))}</strong>`
                 : '';
         }
         const sticky = document.getElementById('bookingTicketStickyError');
@@ -792,7 +808,7 @@ const BookingTickets = (() => {
             state.status = 'idle';
             state.quote = null;
             state.baselineSubtotal = storedQuote
-                ? Number(storedQuote.ticketSubtotal || 0)
+                ? shownSubtotal(storedQuote)
                 : historicalSubtotal;
             state.comparisonSubtotal = null;
             state.legacySubtotal = null;
@@ -806,7 +822,7 @@ const BookingTickets = (() => {
             state.mode = 'v3';
             state.status = 'ready';
             state.quote = storedQuote;
-            state.baselineSubtotal = Number(storedQuote.ticketSubtotal || 0);
+            state.baselineSubtotal = shownSubtotal(storedQuote);
             state.comparisonSubtotal = null;
             state.legacySubtotal = null;
             setManualValuesFromLines(storedQuote.ticketLines);
@@ -899,6 +915,13 @@ const BookingTickets = (() => {
             return Number(state.baselineSubtotal || 0);
         }
         return 0;
+    }
+
+    /** «приховано» while the sum that getSubtotal() counts did not come from the server. */
+    function getHiddenSubtotal() {
+        if (state.mode === 'legacy_entry' && !state.conversionConfirmed) return hiddenSum(state.legacySubtotal ?? undefined);
+        if (state.quote) return hiddenSum(state.quote.ticketSubtotal);
+        return state.mode === 'v3' ? hiddenSum(state.baselineSubtotal) : '';
     }
 
     function getComparison() {
@@ -1005,6 +1028,7 @@ const BookingTickets = (() => {
     return {
         collect,
         getComparison,
+        getHiddenSubtotal,
         getQuote,
         getSubtotal,
         handleSaveConflict,

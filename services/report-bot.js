@@ -22,6 +22,7 @@ const { companyTexts } = require('./companyCard');
 const crypto = require('crypto');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
+const { uahText } = require('../utils/financeAmounts');
 const { resolveOmniRuntimeConfig, withTelegramOwnership } = require('./omni-accounts');
 
 const log = createLogger('ReportBot');
@@ -214,7 +215,7 @@ function escapeHtml(str) {
 }
 
 function formatMoney(amount) {
-    return Number(amount).toLocaleString('uk-UA') + ' ₴';
+    return uahText(amount, { grouped: true }) + ' ₴';
 }
 
 function getKyivNow() {

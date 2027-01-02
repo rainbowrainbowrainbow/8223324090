@@ -163,6 +163,11 @@ ${focusButton}
             </div></li>`;
     }
 
+    // The list behind the number; the page of tasks shows the filter and its reason above it.
+    function overdueListHref(dashboardFilter) {
+        return hrefWithParams('/tasks', { dashboardFilter, businessContext: businessScopeKey().activeContext });
+    }
+
     // «Мої задачі» (D-12): three focus rows, a summary and one way to the full list.
     function renderFocusList(container, data, options = {}) {
         const all = focusCandidates(data);
@@ -171,7 +176,7 @@ ${focusButton}
         const recommendedCount = data.recommendedCount ?? Math.max(0, all.length - selectedCount);
         const total = Number(data.actionableCount ?? (data.total ?? all.length));
         const overdue = Number(data.overdueCount || 0);
-        const overdueHref = hrefWithParams('/tasks', { dashboardFilter: 'my-overdue', businessContext: businessScopeKey().activeContext });
+        const overdueHref = overdueListHref('my-overdue');
         const summary = `<div class="dw-summary">
                 <span><strong>${Number(selectedCount)}</strong> обрано у фокус</span>
                 <span><strong>${Number(recommendedCount)}</strong> рекомендовано</span>
@@ -221,7 +226,7 @@ ${focusButton}
         const stats = `<div class="dw-stats">
                 ${ui.stat({ value: Number(s.todo || 0), label: 'Очікують' })}
                 ${ui.stat({ value: Number(s.in_progress || 0), label: 'В роботі', tone: 'ok' })}
-                ${ui.stat({ value: overdue, label: 'Прострочено', tone: overdue > 0 ? 'danger' : '' })}
+                ${ui.stat({ value: overdue, label: 'Прострочено', tone: overdue > 0 ? 'danger' : '', href: overdue > 0 ? overdueListHref('team-overdue') : null })}
             </div>`;
         const tasks = sortTeamTasks(Array.isArray(data.tasks) ? data.tasks : []);
         const rows = tasks.slice(0, TEAM_ROW_LIMIT).map(t => ui.row({

@@ -1,3 +1,5 @@
+// Covers the bot switched on; tests/telegram-work-off.test.js covers it switched off.
+process.env.TELEGRAM_WORK = 'on';
 const { describe, it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
@@ -77,9 +79,7 @@ function installDbMock() {
         npsInserts: 0,
         bookingNpsScores: new Map(),
         pulseInserts: 0,
-        orders: new Map([[9, 'pending']]),
-        orderLookups: 0,
-        orderSent: 0
+        autoOrderQueries: []
     };
 
     db.pool.query = async (sql, params = []) => {
@@ -232,31 +232,7 @@ function installDbMock() {
             return { rows: [{ id: state.pulseInserts }], rowCount: 1 };
         }
 
-        if (/UPDATE auto_order_requests SET status = \$1/i.test(text)) {
-            const [newStatus, , requestId, expected] = params;
-            if (state.orders.get(requestId) !== expected) return { rows: [], rowCount: 0 };
-            state.orders.set(requestId, newStatus);
-            return { rows: [{ id: requestId, status: newStatus }], rowCount: 1 };
-        }
-        if (/FROM auto_order_requests aor/i.test(text)) {
-            state.orderLookups += 1;
-            return {
-                rows: [{
-                    id: params[0],
-                    stock_name: 'Juice',
-                    quantity: 5,
-                    unit: 'pcs',
-                    telegram_chat_id: 9900,
-                    contractor_name: 'Supplier'
-                }],
-                rowCount: 1
-            };
-        }
-        if (/UPDATE auto_order_requests SET status = 'ordered'/i.test(text)) {
-            state.orders.set(params[0], 'ordered');
-            state.orderSent += 1;
-            return { rows: [{ id: params[0] }], rowCount: 1 };
-        }
+        if (/auto_order_requests/i.test(text)) state.autoOrderQueries.push(text);
 
         return { rows: [], rowCount: 0 };
     };
@@ -745,21 +721,16 @@ describe('Telegram callback single-use hardening', () => {
         assert.equal(callsByMethod(telegram.calls, 'editMessageReplyMarkup').length, 0);
     });
 
-    it('sends approved auto-order once and ignores stale reject taps', async () => {
-        const first = await postWebhook(baseUrl, 'order_approve:9', { id: 'order-first' });
-        assert.equal(first.status, 200);
-        assert.equal(dbMock.state.orders.get(9), 'ordered');
-        assert.equal(dbMock.state.orderLookups, 1);
-        assert.equal(dbMock.state.orderSent, 1);
-        assert.equal(callsByMethod(telegram.calls, 'sendTelegramMessage').length, 1);
+    it('an old auto-order button orders nothing and leads to the page of purchases', async () => {
+        for (const action of ['order_approve', 'order_reject']) {
+            const answer = await postWebhook(baseUrl, action + ':9', { id: action });
+            assert.equal(answer.status, 200);
+            const said = callsByMethod(telegram.calls, 'answerCallbackQuery').at(-1).body;
+            assert.equal(said.callback_query_id, action);
+            assert.match(said.text, /«Закупівлі»\. Нічого не замовлено/);
+        }
         assert.ok(hasClearedKeyboard(telegram.calls));
-
-        const stale = await postWebhook(baseUrl, 'order_reject:9', { id: 'order-stale' });
-        assert.equal(stale.status, 200);
-        assert.equal(dbMock.state.orders.get(9), 'ordered');
-        assert.equal(dbMock.state.orderLookups, 1);
-        assert.equal(dbMock.state.orderSent, 1);
-        assert.equal(callsByMethod(telegram.calls, 'sendTelegramMessage').length, 1);
-        assert.equal(callsByMethod(telegram.calls, 'answerCallbackQuery').at(-1).body.callback_query_id, 'order-stale');
+        assert.deepEqual(dbMock.state.autoOrderQueries, []);
+        assert.equal(callsByMethod(telegram.calls, 'sendTelegramMessage').length, 0);
     });
 });

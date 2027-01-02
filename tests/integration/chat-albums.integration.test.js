@@ -4,6 +4,8 @@
 // Run: npm run test:integration:chat-albums (needs TEST_DATABASE_URL, see scripts/run-isolated-postgres-tests.js)
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const sharp = require('sharp');
 const { createEventCardFixture, pause } = require('../helpers/chat-event-cards-fixture');
 
@@ -269,6 +271,83 @@ test('chat albums', async t => {
             const found = (await api(person, 'GET', `/api/chat/search?q=&from_user=${encodeURIComponent(cook.username)}&channel_id=${general.id}`)).data;
             assert.equal(found.some(item => item.id === reply.data.id), allowed);
         }
+    });
+
+    await t.test('a file opens only for whoever sees its message, and a refusal does not tell that it exists', async () => {
+        const upload = async (channel, name, bytes, type) => {
+            const sent = await form(manager, `/api/chat/channels/${channel}/upload`, {}, name, bytes, type);
+            assert.equal(sent.status, 201, JSON.stringify(sent.data));
+            return sent.data;
+        };
+        const answers = async (person, url) => Promise.all([url, url.replace('/uploads/chat/', '/api/chat/uploads/')].map(async address => {
+            const response = await fetch(origin + address, { headers: headers(person) });
+            return [response.status, response.status === 200 ? '' : await response.text()];
+        }));
+        const missing = await answers(cook, `/uploads/chat/channels/${general.id}/no-such-file.png`);
+        assert.deepEqual(missing.map(([status]) => status), [404, 404]);
+        const opens = async (person, url) => {
+            const got = await answers(person, url);
+            if (got.every(([status]) => status === 200)) return true;
+            assert.deepEqual(got, missing, 'exactly like a file that never was');
+            return false;
+        };
+        const seenBy = async (url, people) => Object.fromEntries(await Promise.all(Object.entries(people).map(async ([name, person]) => [name, await opens(person, url)])));
+
+        // Every way a card can be limited, and replies under one.
+        const photo = await paint(1);
+        const eventCard = await upload(general.id, 'card.jpg', photo, 'image/jpeg');
+        const { rows: [card] } = await db.query("INSERT INTO chat_event_cards (booking_id, kind, closed_at) VALUES ($1, 'booking_change', NOW()) RETURNING id", ['BK-FILE-' + f.suffix]);
+        await db.query('INSERT INTO chat_event_card_messages (message_id, card_id, channel_id, limited) VALUES ($1, $2, $3, true)', [eventCard.id, card.id, general.id]);
+        await db.query('INSERT INTO chat_event_card_people (card_id, user_id, in_general) VALUES ($1, $2, true)', [card.id, cook.id]);
+        const recordCard = await upload(general.id, 'voice-card.webm', Buffer.from('synthetic'), 'audio/webm');
+        await db.query("INSERT INTO chat_record_cards (message_id, kind, record_id, limited) VALUES ($1, 'cleaning', '1', true)", [recordCard.id]);
+        await db.query('INSERT INTO chat_record_card_people (message_id, user_id) VALUES ($1, $2)', [recordCard.id, cook.id]);
+        const reply = await upload(general.id, 'reply.txt', Buffer.from('synthetic'), 'text/plain');
+        await db.query('UPDATE chat_messages SET thread_root_id = $2 WHERE id = $1', [reply.id, eventCard.id]);
+        const limitedAlbum = await album(manager, general.id, 2);
+        await db.query('UPDATE chat_messages SET thread_root_id = $2 WHERE id = $1', [limitedAlbum.id, recordCard.id]);
+        for (const url of [eventCard, recordCard, reply].map(message => message.metadata.file.url).concat(limitedAlbum.metadata.album.map(item => item.url))) {
+            assert.deepEqual(await seenBy(url, { cook, security, waiter }), { cook: true, security: false, waiter: false }, url);
+        }
+        // An old file on the disk is found by its first message: a later copy of the address opens nothing.
+        const old = `/uploads/chat/synthetic-old-${f.suffix}.txt`;
+        const onDisk = path.join(__dirname, '../..', old);
+        fs.mkdirSync(path.dirname(onDisk), { recursive: true });
+        fs.writeFileSync(onDisk, 'synthetic');
+        t.after(() => fs.rmSync(onDisk, { force: true }));
+        const insert = async (channel, extra = {}) => (await db.query(`INSERT INTO chat_messages (channel_id, user_id, seq, content, metadata, thread_root_id)
+            VALUES ($1, $2, next_chat_seq($1), 'SYNTHETIC old file', $3, $4) RETURNING id`, [channel, manager.id, { file: { url: old } }, extra.root || null])).rows[0].id;
+        await insert(general.id, { root: eventCard.id });
+        await insert(general.id);
+        assert.deepEqual(await seenBy(old, { cook, security }), { cook: true, security: false }, 'an old file');
+
+        // An ordinary message: members only, until they leave; planned, vanished and deleted ones open for nobody.
+        const channel = await newChannel([manager, waiter]);
+        for (const [name, bytes, type] of [['photo.jpg', photo, 'image/jpeg'], ['voice-1.webm', Buffer.from('synthetic'), 'audio/webm'], ['list.txt', Buffer.from('synthetic'), 'text/plain']]) {
+            const { id, metadata: { file: { url } } } = await upload(channel, name, bytes, type);
+            assert.deepEqual(await seenBy(url, { manager, waiter, cook }), { manager: true, waiter: true, cook: false }, name);
+            await db.query('DELETE FROM chat_channel_members WHERE channel_id = $1 AND user_id = $2', [channel, waiter.id]);
+            assert.equal(await opens(waiter, url), false, 'taken out of the chat');
+            await db.query('INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2)', [channel, waiter.id]);
+            await db.query('UPDATE chat_messages SET is_scheduled = true WHERE id = $1', [id]);
+            assert.deepEqual(await seenBy(url, { manager, waiter }), { manager: true, waiter: false }, 'planned: its author only');
+            await db.query("UPDATE chat_messages SET is_scheduled = false, expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [id]);
+            assert.equal(await opens(manager, url), false, 'vanished');
+            await db.query('UPDATE chat_messages SET expires_at = NULL WHERE id = $1', [id]);
+            assert.equal(await opens(waiter, url), true);
+            assert.equal((await api(manager, 'DELETE', '/api/chat/messages/' + id)).status, 200);
+            assert.deepEqual(await seenBy(url, { manager, waiter }), { manager: false, waiter: false }, 'deleted');
+        }
+
+        // An account that was switched off, and another business.
+        const { metadata: { file: { url } } } = await upload(channel, 'last.jpg', photo, 'image/jpeg');
+        assert.equal(await opens(waiter, url), true);
+        const elsewhere = await fetch(origin + url, { headers: { ...headers(waiter), 'X-Business-Context': 'dar' } });
+        assert.ok([403, 404].includes(elsewhere.status), 'another business: ' + elsewhere.status);
+        await db.query('UPDATE users SET is_active = false WHERE id = $1', [waiter.id]);
+        assert.ok((await answers(waiter, url)).every(([status]) => [401, 403].includes(status)), 'a blocked account');
+        await db.query('UPDATE users SET is_active = true WHERE id = $1', [waiter.id]);
+        assert.equal(await opens(waiter, url), true);
     });
 
     await t.test('search by author and by Kyiv days, with and without words', async () => {

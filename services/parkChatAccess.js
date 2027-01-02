@@ -7,6 +7,7 @@ const { loadGameZoneResourceIds } = require('./gameZoneAccess');
 const { canViewTimelinePage } = require('./timelineContext');
 const { userBusinessModuleState } = require('./businessModuleRegistry');
 const businessGeneralChatConfig = require('../config/businessGeneralChat');
+const { visibleCardSql } = require('./chatCards/visibility');
 const { normalizeChatUploadRequestPath, publicChatUploadUrl } = require('./chatUploadStorage');
 
 const PREVIEW_FIELDS = new Set(['id', 'date', 'time', 'programName', 'label', 'status']);
@@ -152,7 +153,8 @@ async function loadReadableParkChatChannelIds(db, user, { archived = false } = {
 }
 
 // A path or a storage-key channel segment is never proof of file ownership.
-// Both current blobs and historical local files need a live message reference.
+// Both current blobs and historical local files need a live message reference, and the person must see that very message:
+// a file of a limited card (or of a reply under it) opens only for the audience of the card, a planned one for its author.
 async function canReadParkChatUpload(db, user, requestPath) {
     const key = normalizeChatUploadRequestPath(requestPath);
     if (!key || !canUseParkWorkModule(user, 'chat')) return false;
@@ -161,13 +163,17 @@ async function canReadParkChatUpload(db, user, requestPath) {
     if (blobs.rows.length > 1) return false;
     const blob = blobs.rows[0];
     if (blob && (!positiveId(blob.message_id) || !positiveId(blob.channel_id))) return false;
+    // Asked of the owning message, not in WHERE: a hidden first owner must not give way to a later copy of the address.
+    const available = userParam => `message.deleted_at IS NULL AND (message.expires_at IS NULL OR message.expires_at > NOW())
+            AND (message.is_scheduled IS NOT TRUE OR message.user_id = ${userParam})
+            AND ${visibleCardSql('message', userParam)} AS available`;
     const result = blob
-        ? await db.query(`SELECT channel_id, deleted_at IS NULL AND (expires_at IS NULL OR expires_at > NOW()) AS available
-            FROM chat_messages WHERE id = $1 AND channel_id = $2`, [blob.message_id, blob.channel_id])
-        : await db.query(`SELECT channel_id, deleted_at IS NULL AND (expires_at IS NULL OR expires_at > NOW()) AS available
-            FROM chat_messages
-            WHERE split_part(split_part(metadata->'file'->>'url', '?', 1), '#', 1) = ANY($1::text[])
-            ORDER BY id LIMIT 1`, [urls]);
+        ? await db.query(`SELECT message.channel_id, ${available('$3::int')}
+            FROM chat_messages message WHERE message.id = $1 AND message.channel_id = $2`, [blob.message_id, blob.channel_id, user.id])
+        : await db.query(`SELECT message.channel_id, ${available('$2::int')}
+            FROM chat_messages message
+            WHERE split_part(split_part(message.metadata->'file'->>'url', '?', 1), '#', 1) = ANY($1::text[])
+            ORDER BY message.id LIMIT 1`, [urls, user.id]);
     // Never let a later copied/forged reference transfer a historical file's ACL.
     const owner = result.rows[0];
     return owner?.available === true && canReadParkChatChannel(db, user, owner.channel_id);

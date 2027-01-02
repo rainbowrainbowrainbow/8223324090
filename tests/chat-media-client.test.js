@@ -57,6 +57,77 @@ function catalogMessage(overrides) {
 }
 
 describe('chat emoji presentation', () => {
+    it('schedules a draft save when the picker replaces a selection', () => {
+        const source = read('js/chat-page.js');
+        const dom = new JSDOM('<textarea id="chatInput">A!!B</textarea>', { runScripts: 'outside-only' });
+        try {
+            const field = dom.window.document.getElementById('chatInput');
+            const saves = [];
+            dom.window._autoGrow = () => {};
+            dom.window._composerSaveSoon = () => saves.push(field.value);
+            vm.runInContext(source.slice(source.indexOf('function _insertEmojiIntoInput'), source.indexOf('// Reply close')),
+                dom.getInternalVMContext());
+            field.setSelectionRange(1, 3);
+            dom.window._insertEmojiIntoInput('❤️');
+            assert.deepEqual(saves, ['A❤️B']);
+            assert.equal(dom.window.document.activeElement, field);
+            assert.deepEqual([field.selectionStart, field.selectionEnd], [3, 3]);
+        } finally { dom.window.close(); }
+    });
+
+    it('keeps whole emoji at preview and search highlight boundaries', () => {
+        const source = read('js/chat-page.js');
+        const functions = source.slice(source.indexOf('function _previewBoundary'), source.indexOf('function _debounce(')) +
+            source.slice(source.indexOf('function _searchExcerptHtml'), source.indexOf('function _createSearchHit'));
+        const context = { _graphemes: new Intl.Segmenter(), _esc: text => text };
+        vm.runInNewContext(functions, context);
+        for (const symbol of ['🤣', '🇺🇦', '❤️', '👩🏽‍💻', '1️⃣']) {
+            const text = 'a'.repeat(34) + symbol + ' end';
+            assert.equal(context._truncate(text, 35), 'a'.repeat(34) + '...');
+            assert.equal(context._previewPrefix(text, 34 + symbol.length), 'a'.repeat(34) + symbol);
+        }
+        assert.equal(context._searchExcerptHtml('A👩🏽‍💻B', '💻'), 'A<mark>👩🏽‍💻</mark>B');
+        assert.equal(context._truncate('a'.repeat(35), 35), 'a'.repeat(35));
+        const segmenter = context._graphemes;
+        // Some WebKit versions report a preceding character via containing() at a valid boundary.
+        const iteratorOnly = { segment: text => Array.from(segmenter.segment(text)) };
+        for (const engine of [segmenter, null, iteratorOnly]) {
+            context._graphemes = engine;
+            assert.equal(context._truncate('a'.repeat(34) + 'X🤣!', 35), 'a'.repeat(34) + 'X...');
+            for (const [text, query, expected] of [
+                ['Тест🤣', '🤣', 'Тест<mark>🤣</mark>'],
+                ['A🤣🤣🤣B', '🤣', 'A<mark>🤣</mark>🤣🤣B'],
+                ['❤️🤣', '🤣', '❤️<mark>🤣</mark>'],
+                ['Привіт🤣!', '🤣', 'Привіт<mark>🤣</mark>!'],
+                ['🤣🤣🤣', '🤣', '<mark>🤣</mark>🤣🤣'],
+                ['OK👩🏽‍💻!', '👩🏽‍💻', 'OK<mark>👩🏽‍💻</mark>!'],
+                ['İstanbul, İzmir 🤣 фото', '🤣', 'İstanbul, İzmir <mark>🤣</mark> фото'],
+                ['İX İY!', 'İy', 'İX <mark>İY</mark>!'],
+                ['AİB', 'i\u0307', 'A<mark>İ</mark>B'],
+                ['س\u200D🤣', '🤣', 'س\u200D<mark>🤣</mark>'],
+                ['ن\u200D👩🏽‍💻', '💻', 'ن\u200D<mark>👩🏽‍💻</mark>'],
+                ['Привіт World', 'ВІТ wo', 'При<mark>віт Wo</mark>rld']
+            ]) assert.equal(context._searchExcerptHtml(text, query), expected);
+        }
+        context._graphemes = null;
+        assert.equal(context._truncate('a🤣b', 2), 'a...');
+        for (const symbol of ['👩🏽‍💻', '🇺🇦', '✈️', '🧑🏾', '1️⃣', '🤦🏻‍♀️', '❤️', 'а́', '🤣', '🏳️‍🌈', '👨‍👩‍👧‍👦']) {
+            for (let offset = 1; offset < symbol.length; offset++) {
+                const prefix = 'a'.repeat(35 - offset);
+                assert.equal(context._truncate(prefix + symbol + 'Z', 35), prefix + '...');
+                assert.equal(context._previewBoundary(symbol, offset, true), symbol.length);
+            }
+            assert.equal(context._searchExcerptHtml('A' + symbol + 'Z', Array.from(symbol).at(-1)),
+                'A<mark>' + symbol + '</mark>Z');
+        }
+        for (const sample of ['क्षि', 'क्‍ष', 'क्a', 'a्त', 'မင်္ဂလာပါ', '한글', 'ไทย กำ', 'ກຳ']) {
+            assert.deepEqual(Array.from(context._previewSegments(sample), part => part.segment),
+                Array.from(segmenter.segment(sample), part => part.segment));
+        }
+        assert.equal(context._previewPrefix('🇺🇦🇯🇵', 6), '🇺🇦');
+        assert.equal(context._searchExcerptHtml('A👩🏽‍💻Z', '🏽'), 'A<mark>👩🏽‍💻</mark>Z');
+    });
+
     it('keeps the original text, grouped sequences and link destinations', () => {
         const { hooks, close } = loadChat();
         try {

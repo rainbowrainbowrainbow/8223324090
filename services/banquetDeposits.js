@@ -3,6 +3,7 @@
 const { isDeepStrictEqual } = require('node:util');
 const { toPostgresDateOnly } = require('./postgresDateOnly');
 const { pool: defaultPool } = require('../db');
+const { seesSums } = require('./hiddenSums');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     normalizeBusinessContext
@@ -46,6 +47,9 @@ class BanquetDepositError extends Error {
         super(message);
         this.name = 'BanquetDepositError';
         this.status = status;
+        // Booking routes read these two: without them a refusal reaches the person as a server failure.
+        this.statusCode = status;
+        this.publicMessage = message;
         this.code = code;
         this.details = details;
     }
@@ -868,7 +872,7 @@ function normalizeManagerDepositPayload(input = {}) {
         : null);
     const expectedAmount = normalizeAmount(
         firstProvided(payload, 'expectedAmount', 'expected_amount', 'amount', 'depositAmount', 'deposit_amount'),
-        { required: false, allowZero: true }
+        { required: false, allowZero: true, whole: true }
     );
     const dueDate = normalizeDateOnly(firstProvided(payload, 'dueDate', 'due_date'), 'dueDate');
     const managerNote = cleanText(firstProvided(payload, 'managerNote', 'manager_note', 'note', 'comment'), 1000);
@@ -972,6 +976,19 @@ async function upsertManagerBookingDeposit(input = {}, options = {}) {
         const meta = managerMeta(input, context, payload);
         const legacyStatus = context.needsBookingLink ? 'needs_booking_link' : 'manager_reported';
         const existing = await findDepositForContext(db, context, { forUpdate: true, includeCancelled: false });
+
+        // A person who does not see the saved deposit cannot mean to change it. A sum that they typed is refused aloud.
+        const hidden = existing && !seesSums(input.actor || input.user) ? mapDepositRow(existing) : null;
+        const hiddenAmount = hidden && (hidden.expectedAmount ?? hidden.amount);
+        if (hidden && hiddenAmount !== null) {
+            if (payload.expectedAmount && payload.expectedAmount !== Number(hiddenAmount)) {
+                throw new BanquetDepositError('Завдаток уже вказано. Його суму може змінити лише той, хто її бачить.', {
+                    status: 403,
+                    code: 'DEPOSIT_SUM_HIDDEN'
+                });
+            }
+            return { skipped: true, reason: 'deposit_hidden', deposit: hidden, projection: depositProjection(existing, context), context };
+        }
 
         if (payload.operation === MANAGER_DEPOSIT_OPERATION_CLEAR) {
             if (!existing) {
@@ -1182,7 +1199,7 @@ async function createOrLoadDepositHandoff(input = {}, options = {}) {
             };
         }
 
-        const amount = normalizeAmount(input.amount, { required: false });
+        const amount = normalizeAmount(input.amount, { required: false, whole: true });
         const paymentMethod = normalizePaymentMethod(input.paymentMethod || input.payment_method, { required: false });
         const managerReportedBy = actorUserId(input.managerReportedBy || input.manager_reported_by || input.actor || input.user);
         const managerReportedAt = normalizeTimestamp(input.managerReportedAt || input.manager_reported_at) || new Date().toISOString();
@@ -1725,6 +1742,16 @@ async function getDepositProjectionForBooking(bookingIdInput, businessContextInp
     return depositProjection(row, context);
 }
 
+/**
+ * The deposit that counts for the status of a menu when a booking is saved: the request may not name it, and a person who
+ * does not see it cannot change it.
+ */
+async function depositOfSavedBooking(db, bookingId, businessContext, { user, sent } = {}) {
+    if (sent && seesSums(user)) return sent;
+    const context = await resolveDepositContextFromBooking(bookingId, businessContext, { db });
+    return mapDepositRow(await findDepositForContext(db, context)) || sent || null;
+}
+
 async function getDepositProjectionForGroup(groupIdInput, businessContextInput, options = {}) {
     const args = typeof groupIdInput === 'object' && groupIdInput !== null
         ? groupIdInput
@@ -1813,6 +1840,7 @@ module.exports = {
     attachAccountantTask,
     BanquetDepositError,
     confirmDeposit,
+    depositOfSavedBooking,
     createOrLoadDepositHandoff,
     getDepositProjectionById,
     getDepositProjectionForBooking,

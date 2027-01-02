@@ -85,4 +85,17 @@ function trackRequests(context, origin) {
         }
     };
 }
-module.exports = { waitForStableLayout, trackRequests };
+// The timeline redraws itself a few times after it opens, and a press in that moment is lost.
+async function waitForQuietTimeline(page, quietMs = 700) {
+    await page.evaluate(ms => new Promise(resolve => {
+        let timer = null;
+        const wait = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => { watcher.disconnect(); resolve(); }, ms);
+        };
+        const watcher = new MutationObserver(wait);
+        watcher.observe(document.getElementById('timelineLines'), { childList: true, subtree: true });
+        wait();
+    }), quietMs);
+}
+module.exports = { waitForStableLayout, waitForQuietTimeline, trackRequests };

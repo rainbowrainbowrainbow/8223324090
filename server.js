@@ -308,11 +308,11 @@ if (process.env.NODE_ENV === 'test' || parkRozvagPilot) {
         certificatePrintDb: pool,
         loginStateDb: pool,
         parkRozvagPilot,
-        // Owner decision 2026-12-10: administrators and management may start announcements
+        // Administrators and management may start announcements from the CRM.
         // from the CRM; PC switching and music stay with the pilot operator.
         isAudioAnnouncer: user => require('./middleware/auth').userHasAnyRole(user,
             ['admin', 'manager', 'senior_manager', 'vice_director', 'director']),
-        // Owner decision 2026-12-10 (stage 3): only administrators and directors pin or unpin
+        // Only administrators and directors pin or unpin announcements.
         // the location's announcement library; the creator passes as everywhere.
         isAudioLibraryManager: user => require('./middleware/auth').userHasAnyRole(user, ['admin', 'director']),
         audioWebAudit: require('./services/locationConsoleAudioWebRouter').createPgAudioWebAudit(pool),
@@ -455,10 +455,12 @@ app.use('/api/chat-cards', require('./routes/chat-event-cards'));
 app.use('/api/chat-personal', require('./routes/chat-personal'));
 app.use('/api/chat-daily', require('./routes/chat-daily'));
 app.use('/api/event-guest-chat', require('./routes/event-guest-chat'));
+app.use('/api/booking-chat-notes', require('./routes/booking-chat-notes'));
 app.use('/api/guest-chat', require('./routes/guest-chat'));
 app.use('/api/guardian', require('./routes/guardian'));
 app.use('/api/graduation', require('./routes/graduation'));
 app.use('/api/agents', require('./routes/agents'));
+app.use('/api/agent-work/v1', require('./routes/agent-work'));
 app.use('/api/hermes', require('./routes/hermes'));
 app.use('/api/hermes-studio', require('./routes/hermes-studio'));
 app.use('/api/summary', require('./routes/summary'));
@@ -503,7 +505,7 @@ app.use('/api', settingsRouter);
 
 // --- Daily digest endpoint (Task 6) ---
 // It writes to the group of Park, so it needs what its button in the control centre needs.
-app.get('/api/shifts/daily-digest', requirePageCapability('/center'), requireParkRecords(), async (req, res) => {
+app.get('/api/shifts/daily-digest', requirePageCapability('/center'), requireParkRecords(), require('./services/telegramWork').requireTelegramWork, async (req, res) => {
     try {
         const { getKyivDateStr } = require('./services/booking');
         const { buildAndSendDigest } = require('./services/scheduler');
@@ -564,6 +566,9 @@ app.get('/maysternya-doli', (req, res) => {
 // v7.8: Standalone pages
 app.get('/tasks', (req, res) => {
     res.sendFile(path.join(__dirname, 'tasks.html'));
+});
+app.get('/agents', (req, res) => {
+    res.sendFile(path.join(__dirname, 'agents.html'));
 });
 app.get('/programs', (req, res) => {
     res.sendFile(path.join(__dirname, 'programs.html'));
@@ -972,6 +977,8 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkPersonalCards', checkPersonalCards, { dedup: null }), 60000));
         const { checkDailyCards } = require('./services/chatCards/daily');
         schedulerIntervals.push(setInterval(guardScheduler('checkDailyCards', checkDailyCards, { dedup: null }), 60000));
+        const { checkAgentWork } = require('./services/agentWork/dispatcher');
+        schedulerIntervals.push(setInterval(guardScheduler('checkAgentWork', checkAgentWork, { dedup: null }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkExpiredChatMessages', checkExpiredChatMessages, { dedup: null }), 60000));
         // v19.15: Telegram notification retry queue (every 30s)
         schedulerIntervals.push(setInterval(() => processRetryQueue().catch(err => log.error('Retry queue error', err)), 30000));
@@ -1149,4 +1156,3 @@ async function gracefulShutdown(signal) {
 
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
-// carousel fix deploy trigger Wed Mar 11 16:15:20 UTC 2026

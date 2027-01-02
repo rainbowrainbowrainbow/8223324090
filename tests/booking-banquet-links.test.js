@@ -2964,7 +2964,7 @@ test('POST banquet source activity-booking creates group from kitchen-first book
         assert.ok(created, 'activity booking should be inserted');
         assert.equal(created.customer_id, 101);
         assert.equal(created.group_name, null);
-        assert.equal(created.price, 3000);
+        assert.equal(created.price, 99, 'a new activity costs what the catalogue asks, not what the request says');
         assert.equal(created.kids_count, 12);
         const extra = JSON.parse(created.extra_data);
         assert.equal(extra.banquetGroup.groupId, group.id);
@@ -7213,7 +7213,7 @@ test('PUT banquet booking-set moves the paid host, checks the destination, and r
     }
 });
 
-test('PUT banquet booking-set cancels omitted activity and preserves non-activity members', async () => {
+test('PUT banquet booking-set cancels the removed activity and preserves the other members', async () => {
     const groupUpdatedAt = '2099-01-01T00:00:00.000Z';
     await withApp([
         bookingRow({
@@ -7243,7 +7243,8 @@ test('PUT banquet booking-set cancels omitted activity and preserves non-activit
                 primaryBookingId: 'BK-ROOT',
                 expectedGroupUpdatedAt: groupUpdatedAt,
                 primaryPatch: {},
-                activities: []
+                activities: [],
+                removedActivityIds: ['BK-PINATA']
             })
         });
         const data = await res.json();
